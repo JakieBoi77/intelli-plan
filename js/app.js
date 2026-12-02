@@ -1,7 +1,7 @@
 // Rendering, navigation and all interactions.
 
 const $ = s => document.querySelector(s);
-let lastKey = '', toastTimer;
+let lastKey = '', toastTimer, toastCount = 0;
 
 /* ---------- Rendering ---------- */
 function render() {
@@ -17,6 +17,7 @@ function render() {
   const tab = { form: 'tasks', delay: 'calendar' }[S.screen] || S.screen;
   $('#nav').innerHTML = [['home', 'home', 'Home'], ['tasks', 'tasks', 'Tasks'], ['calendar', 'cal', 'Calendar'], ['profile', 'user', 'Profile']]
     .map(([s, ic, l]) => `<button ${act('nav', s)} class="${tab === s ? 'on' : ''}" ${tab === s ? 'aria-current="page"' : ''}><span>${icon(ic)}</span>${l}</button>`).join('');
+  $('#toast').classList.toggle('raised', !!$('#screen .filters, #screen .foot'));
   const hadSheet = !!$('#overlay').innerHTML;
   $('#overlay').innerHTML = S.sheet ? `<div class="scrim" data-act="scrim">${SHEETS[S.sheet.type]()}</div>` : '';
   $('#moments').innerHTML = MOMENTS.map(m => `<button class="moment ${m.id === S.moment ? 'on' : ''}" ${act('moment', m.id)} aria-pressed="${m.id === S.moment}"><span>${m.when}</span><b>${m.title}</b><span class="m-hint">${m.hint}</span></button>`).join('');
@@ -31,6 +32,7 @@ function render() {
 
 function toast(msg, label, fn) {
   clearTimeout(toastTimer);
+  toastCount++;
   const el = $('#toast');
   el.innerHTML = `<span>${esc(msg)}</span>${label ? `<button>${label}</button>` : ''}`;
   if (label) el.querySelector('button').onclick = () => { el.classList.remove('on'); fn(); render(); };
@@ -358,14 +360,21 @@ const ACTIONS = {
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (!el || el.disabled || (el.dataset.act === 'scrim' && e.target !== el)) return;
+  const screen = S.screen, shown = toastCount;
   ACTIONS[el.dataset.act](el.dataset.v);
   render();
+  if (S.screen !== screen && toastCount === shown) hideToast(); // messages do not follow the user to another screen
 });
 
 document.addEventListener('input', e => {
   const k = e.target.dataset.f, f = S.draft;
   if (!k || !f) return;
-  const v = e.target.value;
+  const v = e.target.value, group = e.target.closest('.field');
+  if (group) { // a corrected field should not keep showing its error
+    group.querySelectorAll('.err').forEach(x => x.remove());
+    group.querySelectorAll('.bad').forEach(x => x.classList.remove('bad'));
+  }
+  delete f.errors[['from', 'to'].includes(k) ? 'time' : k];
   if (['h', 'm', 'travel'].includes(k)) f[k] = +v;
   else if (k === 'every') f.repeat.every = +v;
   else if (k === 'unit') f.repeat.unit = v;

@@ -136,7 +136,7 @@ SCREENS.tasks = () => {
     const late = t.due && !t.done && (S.today > t.due || pastDue(t, t.date, t.start == null ? 0 : endOf(t)));
     return `<article class="card task c-${t.cat} ${t.done ? 'done' : ''}">
       <button class="check" role="checkbox" aria-checked="${t.done}" aria-label="${name} done" ${act('toggleDone', t.id)}><span>${t.done ? icon('check', 'sm') : ''}</span></button>
-      <div class="main"><b>${name} <span class="muted">(${fmtDur(t.dur)})</span></b>
+      <div class="main"><b>${name} <span class="muted dur">(${fmtDur(t.dur)})</span></b>
         <div class="meta">${kindIcon(t, 'sm')}<span>${t.start == null ? 'No time set yet' : fmtRange(t.start, t.dur)}</span></div>
         <div class="meta">${pillCat(t)}${t.kind === 'flex' ? `<span>${PRIORITY[t.pri]} priority</span>` : ''}${t.due ? `<span class="${late ? 'pill warn' : ''}">${late ? 'Was due' : 'Due'} ${t.due === S.today ? 'today' : fmtDate(t.due)}${t.dueTime != null ? `, ${fmtTime(t.dueTime)}` : ''}</span>` : ''}${t.repeat.type !== 'never' ? `<span>${repeatText(t.repeat)}</span>` : ''}</div>
       </div>
@@ -173,7 +173,7 @@ function dailyView() {
   dayGaps(d).forEach(g => rows.push({ at: g.start, gap: g }));
   rows.sort((a, b) => a.at - b.at);
   let nowShown = !isToday;
-  const nowLine = () => { nowShown = true; return `<div class="nowline" id="now"><span>${fmtTime(S.now)}</span></div>`; };
+  const nowLine = () => { nowShown = true; return `<div class="nowline" ${appt ? '' : 'id="now"'}><span>${fmtTime(S.now)}</span></div>`; };
   const html = rows.map(r => {
     const t = r.t, line = !nowShown && (r.at >= S.now || (t && endOf(t) > S.now && t === appt)) ? nowLine() : '';
     let box;
@@ -188,13 +188,13 @@ function dailyView() {
       const now = t === appt, ended = now && S.now >= endOf(t);
       const prompt = ended && !S.lateDismissed.includes(t.id);
       box = `<div class="block c-${t.cat} ${now ? 'now' : ''} ${t.done ? 'done' : ''} ${!now && isToday && endOf(t) <= S.now ? 'past' : ''}" style="min-height:${Math.max(46, Math.min(100, t.dur * 0.7))}px">
-        <div class="between"><b>${esc(t.title)} <span class="muted">(${fmtDur(t.dur)})</span></b>${kindIcon(t)}</div>
+        <div class="between"><b>${esc(t.title)} <span class="muted dur">(${fmtDur(t.dur)})</span></b>${kindIcon(t)}</div>
         <span class="small-text muted">${now ? (ended ? `Scheduled to end ${fmtTime(endOf(t))}` : `In progress, ends ${fmtTime(endOf(t))}`) : `until ${fmtTime(endOf(t))}`}${t.done ? ' · Done' : ''}</span>
         ${prompt ? `<div class="late"><div><b>Running late?</b><br><span class="small-text">We can adjust the rest of your day.</span></div>${iconBtn('x', 'Dismiss', 'dismissLate', t.id)}</div>` : ''}
         ${now ? `<div class="acts"><button class="btn small ${prompt ? 'primary' : ''}" ${act('delay', t.id)}>Ran long</button><button class="btn small" ${act('complete', t.id)}>Complete</button></div>` : ''}
       </div>`;
     }
-    return `${line}<div class="slot"><span class="t">${fmtTime(r.at)}</span>${box}</div>`;
+    return `${line}<div class="slot" ${t && t === appt ? 'id="now"' : ''}><span class="t">${fmtTime(r.at)}</span>${box}</div>`;
   }).join('');
   return `${dateNav(d, 'calDay')}<p class="muted small-text" style="text-align:center">Personalized daily plan</p>
     <div class="legend"><span>${icon('lock', 'sm')}Fixed</span><span>${icon('flex', 'sm')}Flexible</span><span>${icon('shield', 'sm')}Protected</span></div>
@@ -271,7 +271,7 @@ SCREENS.suggest = () => {
     <div class="opt-nav">${n > 1 ? iconBtn('left', 'Previous option', 'optNav', -1) : ''}<div><b>Option ${idx + 1} of ${n}</b>${idx === 0 && n > 1 ? ' <span class="pill cat c-home" style="--c:var(--primary-dark);--cs:var(--primary-soft)">Recommended</span>' : ''}<br>${o.moves.length ? o.title : 'Just extend the appointment'}</div>${n > 1 ? iconBtn('right', 'Next option', 'optNav', 1) : ''}</div>
     ${o.moves.length ? `<p class="muted small-text" style="text-align:center">${o.why}</p>` : ''}
     <p class="section">What moves (${o.moves.length})</p>
-    ${o.moves.map(m => { const t = byId(m.id), late = pastDue(t, m.date, m.start + t.dur); return `<div class="card move c-${t.cat}"><div class="between"><b>${esc(t.title)} <span class="muted">(${fmtDur(t.dur)})</span></b>${kindIcon(t)}</div><div class="times"><s>${fmtRange(t.start, t.dur)}</s>${icon('right', 'sm')}<b>${when(m.date, m.start, t.dur)}</b></div>${late ? `<span class="pill warn">After its due date (${fmtDate(t.due)})</span>` : ''}</div>`; }).join('') || '<p class="muted">Nothing else needs to change.</p>'}
+    ${o.moves.map(m => { const t = byId(m.id), late = pastDue(t, m.date, m.start + t.dur); return `<div class="card move c-${t.cat}"><div class="between"><b>${esc(t.title)} <span class="muted dur">(${fmtDur(t.dur)})</span></b>${kindIcon(t)}</div><div class="times"><s>${fmtRange(t.start, t.dur)}</s>${icon('right', 'sm')}<b>${when(m.date, m.start, t.dur)}</b></div>${late ? `<span class="pill warn">After its due date (${fmtDate(t.due)})</span>` : ''}</div>`; }).join('') || '<p class="muted">Nothing else needs to change.</p>'}
     <p class="section">What stays the same</p>
     <div class="card">${stays.map(t => `<div class="stay c-${t.cat}">${kindIcon(t, 'sm')}<span>${esc(t.title)}</span><small class="muted">${fmtRange(t.start, t.dur)}</small></div>`).join('') || '<p class="muted pad">Nothing else is planned today.</p>'}</div>`}
   </div><div class="foot"><button class="btn grow" ${act('keepOriginal')}>Keep original</button>${o ? `<button class="btn primary grow" ${act('acceptPlan')}>${icon('check')}Accept</button>` : ''}</div>`;
