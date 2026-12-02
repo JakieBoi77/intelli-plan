@@ -52,8 +52,8 @@ const fitsGap = (t, date, gap) => {
 };
 
 // Pairs each free gap with at most one task that has no time yet.
-function suggestions(date) {
-  const waiting = S.tasks.filter(t => t.kind === 'flex' && !t.done && t.start == null && t.date <= date).sort(ORDERS[S.settings.order]);
+function suggestions(date, except = []) {
+  const waiting = S.tasks.filter(t => !except.includes(t.id) && t.kind === 'flex' && !t.done && t.start == null && t.date <= date).sort(ORDERS[S.settings.order]);
   const result = new Map();
   for (const gap of dayGaps(date)) {
     const i = waiting.findIndex(t => fitsGap(t, date, gap));
@@ -72,7 +72,7 @@ function findSlot(t, date, { from = 0, window, keepSuggested, ...opts } = {}) {
   const w = window || windowFor(t.cat, date);
   if (!w || date < S.today) return null;
   const to = t.due === date && t.dueTime != null ? Math.min(w[1], t.dueTime) : w[1];
-  const taken = keepSuggested ? suggestions(date) : new Map();
+  const taken = keepSuggested ? suggestions(date, opts.except) : new Map();
   const gap = freeIn(date, Math.max(w[0], from), to, opts).find(g => g.end - g.start >= t.dur && !taken.has(g.start));
   return gap ? gap.start : null;
 }
