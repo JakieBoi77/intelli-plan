@@ -1,0 +1,103 @@
+.backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(10, 25, 24, .5);
+    z-index: 5;
+    display: flex;
+    align-items: flex-end;
+}
+
+.bottom-sheet {
+    width: 100%;
+    max-height: 82%;
+    overflow-y: auto;
+    background: var(--surface);
+    border-radius: 24px 24px 0 0;
+    padding: 16px 18px 24px;
+}
+
+.bottom-sheet h3 {
+    font-size: 19px;
+    flex: 1;
+}
+
+.sheet-intro {
+    margin-bottom: 14px;
+}
+
+.side-menu {
+    width: 78%;
+    height: 100%;
+    background: var(--surface);
+    padding: 50px 14px 20px;
+}
+
+.side-menu h3 {
+    color: var(--primary-dark);
+    padding: 0 10px 12px;
+    font-size: 22px;
+}
+
+.list-button {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    width: 100%;
+    min-height: 54px;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+}
+
+.list-button:last-child {
+    border: 0;
+}
+
+.list-button div {
+    flex: 1;
+    min-width: 0;
+}
+
+.list-button:hover {
+    background: var(--primary-soft);
+}
+
+.toast {
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    bottom: 88px;
+    background: #1f2f2e;
+    color: #fff;
+    border-radius: 14px;
+    padding: 10px 16px;
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    z-index: 8;
+    opacity: 0;
+    transform: translateY(14px);
+    pointer-events: none;
+    transition: .2s;
+    visibility: hidden;
+}
+
+.toast.above-bottom-bar {
+    bottom: 150px;
+}
+
+.toast.visible {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+    visibility: visible;
+}
+
+.toast span {
+    flex: 1;
+}
+
+.toast button {
+    color: #8fe0d6;
+    font-weight: 700;
+    padding: 8px 2px;
+}

@@ -1,0 +1,87 @@
+.lock-screen {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px 18px 26px;
+    color: #fff;
+    background: linear-gradient(170deg, #0c5b57, #123a4a 60%, #1a2740);
+    touch-action: none;
+}
+
+.phone.locked .status-bar {
+    background: #0c5b57;
+    color: #fff;
+}
+
+.lock-screen .lock-clock {
+    font-size: 66px;
+    font-weight: 300;
+    line-height: 1.1;
+}
+
+.lock-screen .no-notes {
+    margin-top: 32px;
+}
+
+.lock-screen .notification {
+    width: 100%;
+    background: #f7f9f8;
+    color: var(--text);
+    border-radius: 20px;
+    padding: 14px 16px;
+    margin-top: 28px;
+}
+
+.lock-screen .notification .notification-content {
+    display: block;
+    width: 100%;
+}
+
+.notification .notification-app {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--text-muted);
+    margin-bottom: 8px;
+}
+
+.notification .notification-app span {
+    flex: 1;
+    font-weight: 600;
+}
+
+.notification .notification-app em {
+    font-style: normal;
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    background: var(--primary);
+    color: #fff;
+    display: grid;
+    place-items: center;
+}
+
+.notification b {
+    font-size: 16px;
+    display: block;
+}
+
+.lock-screen .unlock-button {
+    margin-top: auto;
+    width: 100%;
+    text-align: center;
+    padding: 14px;
+    color: #fff;
+}
+
+.lock-screen .unlock-button::after {
+    content: "";
+    display: block;
+    width: 130px;
+    height: 5px;
+    border-radius: 3px;
+    background: #fff;
+    margin: 10px auto 0;
+}

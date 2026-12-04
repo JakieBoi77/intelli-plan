@@ -1,0 +1,102 @@
+:root {
+    --primary: #0b6660;
+    --primary-dark: #084d49;
+    --primary-soft: #dff0ed;
+    --app-background: #f4f6f4;
+    --surface: #fff;
+    --text: #172b2a;
+    --text-muted: #566866;
+    --border: #d9e1de;
+    --work: #2a5aa8;
+    --work-soft: #e6eefa;
+    --home: #a14c12;
+    --home-soft: #fceee1;
+    --personal: #74399a;
+    --personal-soft: #f3e9f9;
+    --warning: #8a5300;
+    --warning-soft: #fff3d6;
+    --danger: #b3261e;
+    --card-radius: 14px;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    height: 100%;
+    margin: 0;
+}
+
+body {
+    font: 15px/1.4 "Segoe UI", Roboto, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    color: var(--text);
+    background: #e3eae7;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 56px;
+    padding: 20px;
+}
+
+button,
+input,
+select {
+    font: inherit;
+    color: inherit;
+}
+
+button {
+    cursor: pointer;
+    border: 0;
+    background: none;
+    padding: 0;
+    text-align: inherit;
+}
+
+h1,
+h2,
+h3,
+p {
+    margin: 0;
+}
+
+:focus-visible {
+    outline: 3px solid #e8a33d;
+    outline-offset: 2px;
+}
+
+svg.icon {
+    width: 20px;
+    height: 20px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+svg.icon.small {
+    width: 15px;
+    height: 15px;
+}
+
+@media (max-width: 800px) {
+    body {
+        flex-direction: column;
+        gap: 0;
+        padding: 0;
+        justify-content: flex-start;
+        align-items: stretch;
+        height: 100dvh;
+        overflow: hidden;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    * {
+        transition: none !important;
+    }
+}

@@ -1,0 +1,104 @@
+.progress-bar {
+    height: 10px;
+    border-radius: 5px;
+    background: #dbe4e1;
+    overflow: hidden;
+    margin-bottom: 4px;
+}
+
+.progress-bar div {
+    height: 100%;
+    background: var(--primary);
+}
+
+.task-card {
+    display: flex;
+    gap: 8px;
+    padding: 10px 8px 10px 4px;
+    border-left: 5px solid var(--category-color);
+    margin-bottom: 10px;
+}
+
+.task-card .task-details {
+    flex: 1;
+    min-width: 0;
+    padding-top: 2px;
+}
+
+.task-card b {
+    display: block;
+    overflow-wrap: anywhere;
+}
+
+.task-card .task-meta {
+    font-size: 13px;
+    color: var(--text-muted);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px 8px;
+    align-items: center;
+    margin-top: 3px;
+}
+
+.task-card.done b {
+    text-decoration: line-through;
+    color: var(--text-muted);
+}
+
+.checkbox {
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    flex: none;
+}
+
+.checkbox span {
+    width: 24px;
+    height: 24px;
+    border: 2px solid var(--primary);
+    border-radius: 7px;
+    display: grid;
+    place-items: center;
+    color: #fff;
+}
+
+.checkbox[aria-checked=true] span {
+    background: var(--primary);
+}
+
+.task-tools {
+    display: grid;
+    grid-template-columns: 38px 38px;
+    align-content: start;
+}
+
+.task-tools .icon-button {
+    width: 38px;
+    height: 38px;
+    color: var(--text-muted);
+}
+
+.filter-bar {
+    flex: none;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    padding: 8px 14px;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+}
+
+.filter-bar select {
+    width: 146px;
+    flex: none;
+    min-height: 42px;
+}
+
+.filter-bar .segmented {
+    flex: 1;
+}
+
+.filter-bar .segmented button {
+    font-size: 13px;
+}

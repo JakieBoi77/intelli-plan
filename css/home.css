@@ -1,0 +1,72 @@
+.greeting {
+    padding: 8px 0 16px;
+}
+
+.greeting h2 {
+    font-size: 26px;
+}
+
+.now-card {
+    background: var(--primary);
+    color: #fff;
+    border-radius: 18px;
+    padding: 16px 18px;
+    margin-bottom: 20px;
+    display: block;
+    width: 100%;
+}
+
+.now-card small {
+    opacity: .9;
+    display: block;
+}
+
+.now-card b {
+    font-size: 18px;
+    display: block;
+    margin-bottom: 10px;
+}
+
+.now-card .next-up {
+    display: block;
+    border-top: 1px solid rgba(255, 255, 255, .3);
+    padding-top: 8px;
+    font-size: 14px;
+}
+
+.menu-card {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    padding: 16px;
+    margin-bottom: 12px;
+}
+
+.menu-card:hover {
+    border-color: var(--primary);
+}
+
+.menu-card .menu-card-icon {
+    width: 46px;
+    height: 46px;
+    border-radius: 14px;
+    display: grid;
+    place-items: center;
+    background: var(--primary-soft);
+    color: var(--primary-dark);
+    flex: none;
+}
+
+.menu-card div {
+    flex: 1;
+}
+
+.menu-card b {
+    font-size: 17px;
+    display: block;
+}
+
+.menu-card.space-above {
+    margin-top: 12px;
+}

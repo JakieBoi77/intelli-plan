@@ -1,172 +1,244 @@
-// Planning logic: finds free time, suggests tasks for gaps, and proposes new plans after a delay.
+const DAY_START = atTime(9);
+const DAY_END = atTime(22);
+const EVENING_START = atTime(20);
+const LATE_AFTERNOON = atTime(15);
+const SHORTEST_USEFUL_GAP = 10;
+const BREAK_LENGTH = 30;
+const DAYS_TO_TRY_MOVING = 4;
 
-const endOf = t => t.start + t.dur;
-const byId = id => S.tasks.find(t => t.id === id);
-const tasksOn = d => S.tasks.filter(t => t.date === d);
-const timedOn = d => tasksOn(d).filter(t => t.start != null).sort((a, b) => a.start - b.start);
-// Fixed commitments never move; protected time moves only if the user turns that setting off.
-const locked = t => t.kind === 'fixed' || (t.prot && S.settings.prot);
-const pastDue = (t, date, end) => !!t.due && (date > t.due || (date === t.due && t.dueTime != null && end > t.dueTime));
-const isWeekend = d => [0, 6].includes(weekday(d));
+const endOf = task => task.start + task.dur;
+const gapLength = gap => gap.end - gap.start;
+const byId = id => state.tasks.find(t => t.id === id);
+const tasksOn = date => state.tasks.filter(t => t.date === date);
+const timedOn = date => tasksOn(date).filter(t => t.start != null).sort((a, b) => a.start - b.start);
+const isImmovable = task => task.kind === 'fixed' || (task.isProtected && state.settings.protectTime);
+const isWeekend = date => [0, 6].includes(weekday(date));
 
-// Work tasks go in work hours; home and personal tasks go outside them.
-function windowFor(cat, date) {
-    const { workStart, workEnd } = S.settings;
-    if (cat === 'work') return isWeekend(date) ? null : [workStart, workEnd];
-    return isWeekend(date) ? [540, 1320] : [workEnd, 1320];
+function pastDue(task, date, end) {
+    if (!task.due) return false;
+    const endsAfterDueTime = date === task.due && task.dueTime != null && end > task.dueTime;
+    return date > task.due || endsAfterDueTime;
 }
 
-function freeIn(date, from, to, { except = [], extra = [] } = {}) {
-    const busy = timedOn(date).filter(t => !except.includes(t.id)).map(t => [t.start - t.travel, endOf(t)]).concat(extra);
-    busy.sort((a, b) => a[0] - b[0]);
+function allowedHours(category, date) {
+    const { workStart, workEnd } = state.settings;
+    if (isWeekend(date)) return category === 'work' ? null : [DAY_START, DAY_END];
+    return category === 'work' ? [workStart, workEnd] : [workEnd, DAY_END];
+}
+
+function freeIn(date, from, to, { ignoring = [], alsoBusy = [] } = {}) {
+    const busy = timedOn(date)
+        .filter(t => !ignoring.includes(t.id))
+        .map(t => [t.start - t.travel, endOf(t)])
+        .concat(alsoBusy)
+        .sort((a, b) => a[0] - b[0]);
+
     const gaps = [];
-    let at = date === S.today ? Math.max(from, S.now) : from;
-    for (const [s, e] of busy) {
-        if (s >= to) break;
-        if (s > at) gaps.push({ start: at, end: s });
-        at = Math.max(at, e);
+    let freeFrom = date === state.today ? Math.max(from, state.now) : from;
+    for (const [busyStart, busyEnd] of busy) {
+        if (busyStart >= to) break;
+        if (busyStart > freeFrom) gaps.push({ start: freeFrom, end: busyStart });
+        freeFrom = Math.max(freeFrom, busyEnd);
     }
-    if (at < to) gaps.push({ start: at, end: to });
+    if (freeFrom < to) gaps.push({ start: freeFrom, end: to });
     return gaps;
 }
 
 function dayGaps(date) {
-    if (date < S.today) return [];
-    const { workStart, workEnd } = S.settings;
-    const parts = isWeekend(date) ? [[540, 1320]] : [[workStart, workEnd], [workEnd, 1320]];
-    return parts.flatMap(([a, b]) => freeIn(date, a, b)).filter(g => g.end - g.start >= 10);
+    if (date < state.today) return [];
+    const { workStart, workEnd } = state.settings;
+    const periods = isWeekend(date) ? [[DAY_START, DAY_END]] : [[workStart, workEnd], [workEnd, DAY_END]];
+    return periods
+        .flatMap(([from, to]) => freeIn(date, from, to))
+        .filter(gap => gapLength(gap) >= SHORTEST_USEFUL_GAP);
 }
 
-const dueKey = t => (t.due || '9999') + String(t.dueTime ?? 1440).padStart(4, '0');
-const ORDERS = {
-    smart: (a, b) => dueKey(a).localeCompare(dueKey(b)) || b.pri - a.pri || a.dur - b.dur,
-    both: (a, b) => dueKey(a).localeCompare(dueKey(b)) || b.pri - a.pri,
-    deadline: (a, b) => dueKey(a).localeCompare(dueKey(b)),
-    priority: (a, b) => b.pri - a.pri,
-    short: (a, b) => a.dur - b.dur,
-};
+const dueSortKey = task => (task.due || '9999') + String(task.dueTime ?? MINUTES_PER_DAY).padStart(4, '0');
+const earliestDue = (a, b) => dueSortKey(a).localeCompare(dueSortKey(b));
+const highestPriority = (a, b) => b.priority - a.priority;
+const shortest = (a, b) => a.dur - b.dur;
 
-const fitsGap = (t, date, gap) => {
-    const w = windowFor(t.cat, date);
-    return w && gap.start >= w[0] && gap.start + t.dur <= Math.min(gap.end, w[1]);
+const TASK_ORDERS = {
+    smart: (a, b) => earliestDue(a, b) || highestPriority(a, b) || shortest(a, b),
+    both: (a, b) => earliestDue(a, b) || highestPriority(a, b),
+    deadline: earliestDue,
+    priority: highestPriority,
+    short: shortest,
 };
+const inPreferredOrder = (a, b) => TASK_ORDERS[state.settings.order](a, b);
 
-// Pairs each free gap with at most one task that has no time yet.
-function suggestions(date, except = []) {
-    const waiting = S.tasks.filter(t => !except.includes(t.id) && t.kind === 'flex' && !t.done && t.start == null && t.date <= date).sort(ORDERS[S.settings.order]);
-    const result = new Map();
+function fitsGap(task, date, gap) {
+    const hours = allowedHours(task.category, date);
+    if (!hours) return false;
+    const [earliest, latest] = hours;
+    return gap.start >= earliest && gap.start + task.dur <= Math.min(gap.end, latest);
+}
+
+const isUnscheduledFlexTask = task => task.kind === 'flex' && !task.done && task.start == null;
+
+function suggestedTaskByGap(date, ignoring = []) {
+    const waiting = state.tasks
+        .filter(t => isUnscheduledFlexTask(t) && t.date <= date && !ignoring.includes(t.id))
+        .sort(inPreferredOrder);
+
+    const suggestions = new Map();
     for (const gap of dayGaps(date)) {
         const i = waiting.findIndex(t => fitsGap(t, date, gap));
-        if (i >= 0) result.set(gap.start, waiting.splice(i, 1)[0]);
+        if (i >= 0) suggestions.set(gap.start, waiting.splice(i, 1)[0]);
     }
-    return result;
+    return suggestions;
 }
 
-// Everything that could be done in a gap: tasks with no time yet, plus movable ones planned for later.
-const gapChoices = (date, gap) => S.tasks
-    .filter(t => t.kind === 'flex' && !t.done && fitsGap(t, date, gap) &&
-        (t.start == null ? t.date <= date : t.date === date && t.start > gap.start && !locked(t)))
-    .sort(ORDERS[S.settings.order]);
+function couldMoveIntoGap(task, date, gap) {
+    if (task.start == null) return task.date <= date;
+    return task.date === date && task.start > gap.start && !isImmovable(task);
+}
 
-function findSlot(t, date, { from = 0, window, keepSuggested, ...opts } = {}) {
-    const w = window || windowFor(t.cat, date);
-    if (!w || date < S.today) return null;
-    const to = t.due === date && t.dueTime != null ? Math.min(w[1], t.dueTime) : w[1];
-    const taken = keepSuggested ? suggestions(date, opts.except) : new Map();
-    const gap = freeIn(date, Math.max(w[0], from), to, opts).find(g => g.end - g.start >= t.dur && !taken.has(g.start));
+const tasksThatFitGap = (date, gap) => state.tasks
+    .filter(t => t.kind === 'flex' && !t.done && fitsGap(t, date, gap) && couldMoveIntoGap(t, date, gap))
+    .sort(inPreferredOrder);
+
+function findSlot(task, date, { from = 0, hours, keepSuggestionsFree, ...freeOptions } = {}) {
+    const allowed = hours || allowedHours(task.category, date);
+    if (!allowed || date < state.today) return null;
+
+    const [earliest, latest] = allowed;
+    const hasDueTimeToday = task.due === date && task.dueTime != null;
+    const until = hasDueTimeToday ? Math.min(latest, task.dueTime) : latest;
+    const reserved = keepSuggestionsFree ? suggestedTaskByGap(date, freeOptions.ignoring) : new Map();
+    const gap = freeIn(date, Math.max(earliest, from), until, freeOptions)
+        .find(g => gapLength(g) >= task.dur && !reserved.has(g.start));
     return gap ? gap.start : null;
 }
 
-// Gives a flexible task the first suitable time between two dates.
-function autoPlace(t, first, last) {
-    t.start = null;
-    t.date = first;
-    if (!S.settings.auto) return false;
-    for (let d = first; d <= last; d = addDays(d, 1)) {
-        const s = findSlot(t, d, { except: [t.id], keepSuggested: true });
-        if (s != null) { t.date = d; t.start = s; return true; }
+function autoPlace(task, firstDate, lastDate) {
+    task.start = null;
+    task.date = firstDate;
+    if (!state.settings.auto) return false;
+
+    for (let date = firstDate; date <= lastDate; date = addDays(date, 1)) {
+        const start = findSlot(task, date, { ignoring: [task.id], keepSuggestionsFree: true });
+        if (start != null) {
+            task.date = date;
+            task.start = start;
+            return true;
+        }
     }
     return false;
 }
 
-// Moves flexible tasks out of the way of a new fixed commitment.
-function makeRoom(f) {
-    const s = f.start - f.travel, e = endOf(f);
-    const hit = timedOn(f.date).filter(t => t.id !== f.id && !locked(t) && !t.done && t.start < e && endOf(t) > s);
-    hit.forEach(t => autoPlace(t, t.date, t.date));
-    return hit;
+function makeRoomFor(commitment) {
+    const from = commitment.start - commitment.travel;
+    const to = endOf(commitment);
+    const overlapping = timedOn(commitment.date).filter(t =>
+        t.id !== commitment.id && !isImmovable(t) && !t.done && t.start < to && endOf(t) > from);
+    overlapping.forEach(t => autoPlace(t, t.date, t.date));
+    return overlapping;
 }
 
-function repeatDates(first, r) {
-    if (r.type === 'never') return [first];
-    const long = r.type === 'yearly' || r.type === 'monthly' || (r.type === 'custom' && r.unit === 'months');
-    const last = addDays(first, long ? 400 : 84), out = [];
-    for (let i = 0; i < 500; i++) {
-        let d;
-        if (r.type === 'daily') d = addDays(first, i);
-        else if (r.type === 'weekly') {
-            d = addDays(first, i);
-            if (d <= last && !r.days.includes(weekday(d))) continue;
-        }
-        else if (r.type === 'monthly') d = addMonths(first, i);
-        else if (r.type === 'yearly') d = addMonths(first, i * 12);
-        else d = r.unit === 'months' ? addMonths(first, i * r.every) : addDays(first, i * r.every * (r.unit === 'weeks' ? 7 : 1));
-        if (d > last) break;
-        out.push(d);
+const repeatsMonthlyOrLonger = repeat =>
+    ['monthly', 'yearly'].includes(repeat.type) || (repeat.type === 'custom' && repeat.unit === 'months');
+
+function nthRepeat(first, repeat, n) {
+    switch (repeat.type) {
+        case 'daily':
+        case 'weekly':
+            return addDays(first, n);
+        case 'monthly':
+            return addMonths(first, n);
+        case 'yearly':
+            return addMonths(first, 12 * n);
+        case 'custom':
+            if (repeat.unit === 'months') return addMonths(first, n * repeat.every);
+            return addDays(first, n * repeat.every * (repeat.unit === 'weeks' ? 7 : 1));
     }
-    return out;
 }
 
-// Builds up to three ways to recover from an appointment that runs `delay` minutes long.
-function buildOptions(appt, delay) {
-    const d = appt.date, end = endOf(appt), newEnd = end + delay;
-    const later = timedOn(d).filter(t => t.id !== appt.id && !t.done && endOf(t) > end);
-    const displaced = later.filter(t => !locked(t) && t.start < newEnd);
-    const clashes = later.filter(t => locked(t) && t.start - t.travel < newEnd);
-    const skip = [appt.id, ...displaced.map(t => t.id)];
+function repeatDates(first, repeat) {
+    if (repeat.type === 'never') return [first];
 
-    const plan = place => {
-        const extra = [[appt.start - appt.travel, newEnd]], moves = [];
-        for (const t of displaced) {
-            const p = place(t, { except: skip, extra });
-            if (!p) return null;
-            moves.push({ id: t.id, ...p });
-            if (p.date === d) extra.push([p.start, p.start + t.dur]);
+    const last = addDays(first, repeatsMonthlyOrLonger(repeat) ? 400 : 12 * 7);
+    const dates = [];
+    for (let n = 0; n < 500; n++) {
+        const date = nthRepeat(first, repeat, n);
+        if (date > last) break;
+        if (repeat.type === 'weekly' && !repeat.days.includes(weekday(date))) continue;
+        dates.push(date);
+    }
+    return dates;
+}
+
+function recoveryOptions(appt, delay) {
+    const date = appt.date;
+    const newEnd = endOf(appt) + delay;
+    const later = timedOn(date).filter(t => t.id !== appt.id && !t.done && endOf(t) > endOf(appt));
+    const displaced = later.filter(t => !isImmovable(t) && t.start < newEnd);
+    const clashes = later.filter(t => isImmovable(t) && t.start - t.travel < newEnd);
+    const ignoring = [appt.id, ...displaced.map(t => t.id)];
+
+    const planWith = findTime => {
+        const alsoBusy = [[appt.start - appt.travel, newEnd]];
+        const moves = [];
+        for (const task of displaced) {
+            const slot = findTime(task, { ignoring, alsoBusy });
+            if (!slot) return null;
+            moves.push({ id: task.id, ...slot });
+            if (slot.date === date) alsoBusy.push([slot.start, slot.start + task.dur]);
         }
-        return { moves, extra };
+        return { moves, alsoBusy };
     };
-    const sameDay = window => (t, o) => {
-        const start = findSlot(t, d, { ...o, from: newEnd, window });
-        return start == null ? null : { date: d, start };
+
+    const laterToday = hours => (task, options) => {
+        const start = findSlot(task, date, { ...options, from: newEnd, hours });
+        return start == null ? null : { date, start };
     };
-    const anotherDay = () => {
-        const taken = {};
-        return (t, o) => {
-            for (let i = 1; i <= 4; i++) {
-                const date = addDays(d, i), start = findSlot(t, date, { except: o.except, extra: taken[date] || [] });
+
+    const onAnotherDay = () => {
+        const bookedByDate = {};
+        return (task, { ignoring }) => {
+            for (let i = 1; i <= DAYS_TO_TRY_MOVING; i++) {
+                const day = addDays(date, i);
+                const booked = bookedByDate[day] || [];
+                const start = findSlot(task, day, { ignoring, alsoBusy: booked });
                 if (start == null) continue;
-                (taken[date] = taken[date] || []).push([start, start + t.dur]);
-                return { date, start };
+                bookedByDate[day] = [...booked, [start, start + task.dur]];
+                return { date: day, start };
             }
             return null;
         };
     };
 
+    const breakAfterLastPatient = alsoBusy => {
+        const canStartLater = t => {
+            const laterStart = t.start + BREAK_LENGTH;
+            return findSlot(t, date, { from: laterStart, ignoring: [...ignoring, t.id], alsoBusy }) === laterStart;
+        };
+        const task = later.find(t => !isImmovable(t) && !displaced.includes(t) &&
+            t.category === 'work' && t.start >= LATE_AFTERNOON && canStartLater(t));
+        return task && { id: task.id, date, start: task.start + BREAK_LENGTH };
+    };
+
     const options = [];
-    const add = (title, why, p) => { if (p) options.push({ title, why, moves: p.moves }); };
-    add('Fit it in later today', 'Stays inside your usual hours with the fewest changes.', plan(sameDay()));
+    const addOption = (title, why, plan) => {
+        if (plan) options.push({ title, why, moves: plan.moves });
+    };
+
+    addOption('Fit it in later today', 'Stays inside your usual hours with the fewest changes.', planWith(laterToday()));
     if (displaced.length) {
-        const eve = plan(sameDay([1200, 1320]));
-        if (eve) {
-            // Open up a break after the last patient when a later work task can start 30 minutes later.
-            const shift = later.find(t => !locked(t) && !displaced.includes(t) && t.cat === 'work' && t.start >= 900 &&
-                findSlot(t, d, { from: t.start + 30, except: [...skip, t.id], extra: eve.extra }) === t.start + 30);
-            if (shift) eve.moves.push({ id: shift.id, date: d, start: shift.start + 30 });
-            add('Finish it this evening', shift ? 'Gives you a break after your last patient.' : 'Keeps the rest of your day as it is.', eve);
+        const evening = planWith(laterToday([EVENING_START, DAY_END]));
+        if (evening) {
+            const breakMove = breakAfterLastPatient(evening.alsoBusy);
+            if (breakMove) evening.moves.push(breakMove);
+            const why = breakMove ? 'Gives you a break after your last patient.' : 'Keeps the rest of your day as it is.';
+            addOption('Finish it this evening', why, evening);
         }
-        add('Move it to another day', 'Frees up the rest of today.', plan(anotherDay()));
+        addOption('Move it to another day', 'Frees up the rest of today.', planWith(onAnotherDay()));
     }
-    options.forEach(o => { o.late = o.moves.some(m => pastDue(byId(m.id), m.date, m.start + byId(m.id).dur)); });
-    options.sort((a, b) => a.late - b.late); // options that meet every due date come first
+
+    const missesADueDate = option => option.moves.some(move => {
+        const task = byId(move.id);
+        return pastDue(task, move.date, move.start + task.dur);
+    });
+    options.sort((a, b) => missesADueDate(a) - missesADueDate(b));
     return { newEnd, later, clashes, options };
 }

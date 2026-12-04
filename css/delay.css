@@ -1,0 +1,72 @@
+.delay-choices .chip {
+    flex: 1;
+    justify-content: center;
+    padding: 6px 4px;
+}
+
+.new-end-time {
+    text-align: center;
+    padding: 18px;
+    margin-top: 16px;
+    background: var(--primary-soft);
+    border-color: var(--primary);
+}
+
+.new-end-time b {
+    display: block;
+    font-size: 32px;
+    color: var(--primary-dark);
+}
+
+.option-navigator {
+    display: flex;
+    align-items: center;
+    margin-top: 10px;
+}
+
+.option-navigator div {
+    flex: 1;
+    text-align: center;
+}
+
+.move-card {
+    padding: 12px 14px;
+    border-left: 5px solid var(--category-color);
+    margin-bottom: 8px;
+}
+
+.move-card .move-times {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    align-items: center;
+    margin-top: 4px;
+}
+
+.move-card s {
+    color: var(--text-muted);
+}
+
+.move-card .move-times b {
+    color: var(--primary-dark);
+}
+
+.unchanged-row {
+    display: flex;
+    gap: 8px;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--border);
+    align-items: center;
+}
+
+.unchanged-row:last-child {
+    border: 0;
+}
+
+.unchanged-row>span:not([role]) {
+    flex: 1;
+}
+
+.unchanged-row svg {
+    color: var(--category-color);
+}

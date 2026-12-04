@@ -1,411 +1,826 @@
-// Rendering, navigation and all interactions.
+const $ = selector => document.querySelector(selector);
 
-const $ = s => document.querySelector(s);
-let lastKey = '', toastTimer, toastCount = 0;
+const SCROLL_TARGET_MARGIN = 120;
+const TOAST_DURATION_MS = 7000;
+const DEFAULT_FIXED_TASK_LENGTH = 30;
+const BREAK_LENGTH_LIMIT = 30;
+const MIN_SWIPE_DISTANCE = 60;
+const NEW_TASK_SEARCH_DAYS = 7;
+const FIELDS_THAT_RESHAPE_FORM = ['rtype', 'h', 'm'];
+const SCREENS_WITHOUT_NAV = ['lock', 'suggest'];
 
-/* ---------- Rendering ---------- */
+let lastViewKey = '';
+
 function render() {
-    const key = [S.screen, S.calMode, S.calDate, S.month, S.taskDate].join('|');
-    const old = $('#screen .body'), keep = key === lastKey && old ? old.scrollTop : 0;
-    const a = document.activeElement;
-    const focus = a && a.id ? '#' + a.id : a && a.dataset.act ? `[data-act="${a.dataset.act}"]${a.dataset.v ? `[data-v="${CSS.escape(a.dataset.v)}"]` : ''}` : a && a.dataset.f ? `[data-f="${a.dataset.f}"]` : null;
+    const viewKey = [state.screen, state.calMode, state.calDate, state.month, state.taskDate].join('|');
+    const isSameView = viewKey === lastViewKey;
+    const oldBody = $('#screen .screen-body');
+    const keptScroll = isSameView && oldBody ? oldBody.scrollTop : 0;
+    const focus = selectorOfFocusedElement();
+    const sheetWasOpen = !!$('#overlay').innerHTML;
 
-    $('#screen').innerHTML = SCREENS[S.screen]();
-    $('#status').innerHTML = `<span>${fmtTime(S.now).replace(/ .m/, '')}</span><span class="right">${icon('bars', 'sm')}${icon('wifi', 'sm')}${icon('batt', 'sm')}</span>`;
-    $('.phone').classList.toggle('locked', S.screen === 'lock');
-    $('#nav').classList.toggle('hidden', S.screen === 'lock' || S.screen === 'suggest');
-    const tab = { form: 'tasks', delay: 'calendar' }[S.screen] || S.screen;
-    $('#nav').innerHTML = [['home', 'home', 'Home'], ['tasks', 'tasks', 'Tasks'], ['calendar', 'cal', 'Calendar'], ['profile', 'user', 'Profile']]
-        .map(([s, ic, l]) => `<button ${act('nav', s)} class="${tab === s ? 'on' : ''}" ${tab === s ? 'aria-current="page"' : ''}><span>${icon(ic)}</span>${l}</button>`).join('');
-    $('#toast').classList.toggle('raised', !!$('#screen .filters, #screen .foot'));
-    const hadSheet = !!$('#overlay').innerHTML;
-    $('#overlay').innerHTML = S.sheet ? `<div class="scrim" data-act="scrim">${SHEETS[S.sheet.type]()}</div>` : '';
-    $('#moments').innerHTML = MOMENTS.map(m => `<button class="moment ${m.id === S.moment ? 'on' : ''}" ${act('moment', m.id)} aria-pressed="${m.id === S.moment}"><span>${m.when}</span><b>${m.title}</b><span class="m-hint">${m.hint}</span></button>`).join('');
+    $('#screen').innerHTML = SCREENS[state.screen]();
+    $('#status').innerHTML = statusBar();
+    $('#nav').innerHTML = navTabs();
+    $('#overlay').innerHTML = state.sheet ? html`<div class="backdrop" data-act="closeBackdrop">${SHEETS[state.sheet.type]()}</div>` : '';
+    $('#moments').innerHTML = momentButtons();
 
-    const body = $('#screen .body'), target = S.scrollTo && document.getElementById(S.scrollTo);
-    if (body) body.scrollTop = target ? target.offsetTop - body.offsetTop - 120 : keep;
-    S.scrollTo = null;
-    lastKey = key;
-    if (S.sheet && !hadSheet) $('#overlay button, #overlay input').focus({ preventScroll: true });
+    const screenHasBottomBar = !!$('#screen .filter-bar, #screen .screen-footer');
+    $('.phone').classList.toggle('locked', state.screen === 'lock');
+    $('#nav').classList.toggle('hidden', SCREENS_WITHOUT_NAV.includes(state.screen));
+    $('#toast').classList.toggle('above-bottom-bar', screenHasBottomBar);
+
+    restoreScroll(keptScroll);
+    lastViewKey = viewKey;
+
+    if (state.sheet && !sheetWasOpen) $('#overlay button, #overlay input').focus({ preventScroll: true });
     else if (focus && $(focus)) $(focus).focus({ preventScroll: true });
 }
 
-function toast(msg, label, fn) {
+function restoreScroll(keptScroll) {
+    const body = $('#screen .screen-body');
+    const target = state.scrollTo && document.getElementById(state.scrollTo);
+    if (body) body.scrollTop = target ? target.offsetTop - body.offsetTop - SCROLL_TARGET_MARGIN : keptScroll;
+    state.scrollTo = null;
+}
+
+function selectorOfFocusedElement() {
+    const el = document.activeElement;
+    if (!el) return null;
+    if (el.id) return '#' + el.id;
+    if (el.dataset.act) {
+        const value = el.dataset.v ? `[data-v="${CSS.escape(el.dataset.v)}"]` : '';
+        return `[data-act="${el.dataset.act}"]${value}`;
+    }
+    if (el.dataset.f) return `[data-f="${el.dataset.f}"]`;
+    return null;
+}
+
+const statusBar = () => html`
+    <span>${fmtClock(state.now)}</span>
+    <span class="status-icons">${smallIcon('bars')}${smallIcon('wifi')}${smallIcon('batt')}</span>`;
+
+const NAV_TABS = [['home', 'home', 'Home'], ['tasks', 'tasks', 'Tasks'], ['calendar', 'cal', 'Calendar'], ['profile', 'user', 'Profile']];
+const TAB_OF_SUBSCREEN = { form: 'tasks', delay: 'calendar' };
+
+function navTabs() {
+    const currentTab = TAB_OF_SUBSCREEN[state.screen] || state.screen;
+    return html`${NAV_TABS.map(([screen, iconName, label]) => {
+        const isOn = screen === currentTab;
+        return html`
+            <button ${onClick('nav', screen)} class="${isOn && 'selected'}" ${isOn && raw('aria-current="page"')}>
+                <span>${icon(iconName)}</span>${label}
+            </button>`;
+    })}`;
+}
+
+const momentButtons = () => html`${MOMENTS.map(moment => {
+    const isOn = moment.id === state.moment;
+    return html`
+        <button class="moment ${isOn && 'selected'}" ${onClick('moment', moment.id)} aria-pressed="${String(isOn)}">
+            <span>${moment.when}</span><b>${moment.title}</b><span class="moment-hint">${moment.hint}</span>
+        </button>`;
+})}`;
+
+let toastTimer;
+let toastsShown = 0;
+
+function toast(message, ...buttons) {
     clearTimeout(toastTimer);
-    toastCount++;
+    toastsShown++;
     const el = $('#toast');
-    el.innerHTML = `<span>${esc(msg)}</span>${label ? `<button>${label}</button>` : ''}`;
-    if (label) el.querySelector('button').onclick = () => { el.classList.remove('on'); fn(); render(); };
-    el.classList.add('on');
-    toastTimer = setTimeout(() => el.classList.remove('on'), 7000);
+    el.innerHTML = html`<span>${message}</span>${buttons.map(([label]) => html`<button>${label}</button>`)}`;
+    el.querySelectorAll('button').forEach((button, i) => {
+        const [, onPress] = buttons[i];
+        button.onclick = () => {
+            hideToast();
+            onPress();
+            render();
+        };
+    });
+    el.classList.add('visible');
+    toastTimer = setTimeout(hideToast, TOAST_DURATION_MS);
 }
-const hideToast = () => $('#toast').classList.remove('on');
-function undoable(change, msg) {
-    const before = structuredClone(S.tasks);
+
+const hideToast = () => $('#toast').classList.remove('visible');
+
+const undoButton = tasksBefore => ['Undo', () => { state.tasks = tasksBefore; }];
+
+function changeTasksWithUndo(change, message) {
+    const before = structuredClone(state.tasks);
     change();
-    toast(msg, 'Undo', () => { S.tasks = before; });
+    toast(message, undoButton(before));
 }
 
-/* ---------- Navigation ---------- */
-function go(screen) {
-    if (S.screen !== 'lock') S.back.push(S.screen);
-    S.screen = screen;
-    S.sheet = null;
+function openScreen(screen) {
+    if (state.screen !== 'lock') state.back.push(state.screen);
+    state.screen = screen;
+    state.sheet = null;
 }
-function goTab(screen) { S.back = []; S.screen = screen; S.sheet = null; }
-function openDay(d) {
-    if (S.screen !== 'calendar') go('calendar');
-    S.calMode = 'daily';
-    S.calDate = d;
-    S.sheet = null;
-    if (d === S.today) S.scrollTo = 'now';
+
+function switchTab(screen) {
+    state.back = [];
+    state.screen = screen;
+    state.sheet = null;
 }
-function openTasks(d) { goTab('tasks'); S.taskDate = d; S.status = 'all'; S.typeFilter = 'flex'; S.catFilter = ''; }
 
-/* ---------- Tasks ---------- */
-// After 8 pm, new flexible tasks are planned from the next day.
-const firstPlanDay = () => S.now >= 1200 ? addDays(S.today, 1) : S.today;
+const monthStart = date => date.slice(0, 8) + '01';
 
-// Keeps each day's list ordered by priority when a task is added.
-function insertTask(t) {
-    const i = S.tasks.findIndex(x => x.date === t.date && x.kind === 'flex' && x.pri < t.pri);
-    if (t.kind === 'flex' && i >= 0) S.tasks.splice(i, 0, t); else S.tasks.push(t);
+function scrollToNowIfToday() {
+    if (state.calMode === 'daily' && state.calDate === state.today) state.scrollTo = 'now';
 }
-function dropTask(t) { S.tasks = S.tasks.filter(x => x !== t); }
 
-function openForm(t) {
-    const today = firstPlanDay();
-    S.draft = t ? {
-        id: t.id, title: t.title, cat: t.cat, kind: t.kind, date: t.date,
-        from: t.kind === 'fixed' ? toHHMM(t.start) : '', to: t.kind === 'fixed' ? toHHMM(endOf(t)) : '',
-        due: t.due || '', dueTime: t.dueTime ?? '', h: Math.floor(t.dur / 60), m: t.dur % 60,
-        pri: t.pri, prot: t.prot, travel: t.travel,
-        repeat: { days: [], every: 2, unit: 'weeks', ...structuredClone(t.repeat) }, more: false, errors: {},
-    } : {
-        id: null, title: '', cat: '', kind: 'flex', date: S.taskDate > today && S.screen === 'tasks' ? S.taskDate : today,
-        from: '', to: '', due: '', dueTime: '', h: 0, m: 0, pri: 1, prot: false, travel: S.settings.travel,
-        repeat: { type: 'never', days: [], every: 2, unit: 'weeks' }, more: false, errors: {},
+function openDay(date) {
+    if (state.screen !== 'calendar') openScreen('calendar');
+    state.calMode = 'daily';
+    state.calDate = date;
+    state.sheet = null;
+    scrollToNowIfToday();
+}
+
+function showTodaySchedule() {
+    switchTab('calendar');
+    state.calMode = 'daily';
+    state.calDate = state.today;
+    state.scrollTo = 'now';
+}
+
+function openTasks(date) {
+    switchTab('tasks');
+    state.taskDate = date;
+    state.status = 'all';
+    state.typeFilter = 'flex';
+    state.catFilter = '';
+}
+
+const isTooLateToPlanToday = () => state.now >= EVENING_START;
+const firstPlanningDay = () => isTooLateToPlanToday() ? addDays(state.today, 1) : state.today;
+const earlierDate = (a, b) => a && a < b ? a : b;
+
+function insertInPriorityOrder(task) {
+    const i = state.tasks.findIndex(t => t.date === task.date && t.kind === 'flex' && t.priority < task.priority);
+    if (task.kind === 'flex' && i >= 0) state.tasks.splice(i, 0, task);
+    else state.tasks.push(task);
+}
+
+function dropTask(task) {
+    state.tasks = state.tasks.filter(t => t !== task);
+}
+
+const DEFAULT_REPEAT = { type: 'never', days: [], every: 2, unit: 'weeks' };
+
+function openForm(task) {
+    state.draft = task ? draftFromTask(task) : blankDraft();
+    openScreen('form');
+}
+
+function draftFromTask(task) {
+    const isFixed = task.kind === 'fixed';
+    return {
+        id: task.id,
+        title: task.title,
+        category: task.category,
+        kind: task.kind,
+        date: task.date,
+        from: isFixed ? toHHMM(task.start) : '',
+        to: isFixed ? toHHMM(endOf(task)) : '',
+        due: task.due || '',
+        dueTime: task.dueTime ?? '',
+        h: Math.floor(task.dur / 60),
+        m: task.dur % 60,
+        priority: task.priority,
+        isProtected: task.isProtected,
+        travel: task.travel,
+        repeat: { ...DEFAULT_REPEAT, days: [], ...structuredClone(task.repeat) },
+        more: false,
+        errors: {},
     };
-    go('form');
 }
 
-function validate(f) {
-    const e = {}, editing = f.id != null;
-    if (!f.title.trim()) e.title = 'Enter a task name.';
-    if (!f.cat) e.cat = 'Choose a category.';
-    if (f.kind === 'fixed') {
-        if (!f.date) e.date = 'Choose a date.';
-        else if (!editing && f.date < S.today) e.date = 'Choose today or a later date.';
-        if (!f.from || !f.to) e.time = 'Choose a start and end time.';
-        else if (toMin(f.to) <= toMin(f.from)) e.time = 'The end time must be after the start time.';
-    } else if (f.due && !editing && f.due < S.today) e.due = 'Choose today or a later date.';
-    if (f.repeat.type === 'weekly' && !f.repeat.days.length) e.days = 'Choose at least one day.';
-    if (f.repeat.type === 'custom' && !(f.repeat.every >= 1)) e.every = 'Enter 1 or more.';
-    return e;
+function blankDraft() {
+    const planDay = firstPlanningDay();
+    const isViewingLaterDay = state.screen === 'tasks' && state.taskDate > planDay;
+    return {
+        id: null,
+        title: '',
+        category: '',
+        kind: 'flex',
+        date: isViewingLaterDay ? state.taskDate : planDay,
+        from: '',
+        to: '',
+        due: '',
+        dueTime: '',
+        h: 0,
+        m: 0,
+        priority: 1,
+        isProtected: false,
+        travel: state.settings.travel,
+        repeat: { ...DEFAULT_REPEAT, days: [] },
+        more: false,
+        errors: {},
+    };
+}
+
+function validate(draft) {
+    const errors = {};
+    const isNew = draft.id == null;
+    if (!draft.title.trim()) errors.title = 'Enter a task name.';
+    if (!draft.category) errors.category = 'Choose a category.';
+
+    if (draft.kind === 'fixed') {
+        if (!draft.date) errors.date = 'Choose a date.';
+        else if (isNew && draft.date < state.today) errors.date = 'Choose today or a later date.';
+
+        if (!draft.from || !draft.to) errors.time = 'Choose a start and end time.';
+        else if (toMin(draft.to) <= toMin(draft.from)) errors.time = 'The end time must be after the start time.';
+    } else if (draft.due && isNew && draft.due < state.today) {
+        errors.due = 'Choose today or a later date.';
+    }
+
+    if (draft.repeat.type === 'weekly' && !draft.repeat.days.length) errors.days = 'Choose at least one day.';
+    if (draft.repeat.type === 'custom' && !(draft.repeat.every >= 1)) errors.every = 'Enter 1 or more.';
+    return errors;
+}
+
+function repeatFrom(draft) {
+    const { type, days, every, unit } = draft.repeat;
+    if (type === 'weekly') return { type, days };
+    if (type === 'custom') return { type, every, unit };
+    return { type };
+}
+
+function taskFieldsFrom(draft) {
+    const isFixed = draft.kind === 'fixed';
+    const estimate = atTime(draft.h, draft.m);
+    return {
+        title: draft.title.trim(),
+        category: draft.category,
+        kind: draft.kind,
+        priority: draft.priority,
+        isProtected: draft.isProtected,
+        repeat: repeatFrom(draft),
+        travel: isFixed ? draft.travel : 0,
+        dur: isFixed ? toMin(draft.to) - toMin(draft.from) : estimate || state.settings.dur,
+        due: isFixed ? null : draft.due || null,
+        dueTime: isFixed || !draft.due || draft.dueTime === '' ? null : +draft.dueTime,
+    };
+}
+
+function schedulingIsUnchanged(old, fields) {
+    const sameRepeat = (old.repeat.type === 'never' && fields.repeat.type === 'never') ||
+        JSON.stringify(old.repeat) === JSON.stringify(fields.repeat);
+    const sameConstraints = ['category', 'dur', 'due', 'dueTime'].every(key => old[key] === fields[key]);
+    return old.kind === 'flex' && fields.kind === 'flex' && sameConstraints && sameRepeat;
+}
+
+function updateInPlace(old, fields) {
+    if (fields.repeat.type === 'never') {
+        Object.assign(old, fields);
+        return;
+    }
+    const isThisOrUpcomingRepeat = t => t === old || (t.series === old.series && t.date >= old.date && !t.done);
+    state.tasks
+        .filter(isThisOrUpcomingRepeat)
+        .forEach(t => Object.assign(t, { ...fields, due: t.due, dueTime: t.dueTime }));
+}
+
+function removeWithUpcomingRepeats(old) {
+    const isUpcomingRepeat = t => old.series && t.series === old.series && t.date > old.date && !t.done;
+    state.tasks = state.tasks.filter(t => t !== old && !isUpcomingRepeat(t));
+}
+
+function firstDateFor(draft, fields) {
+    if (fields.kind === 'fixed') return draft.date;
+    if (fields.repeat.type !== 'never') return draft.due || firstPlanningDay();
+    return earlierDate(draft.due, firstPlanningDay());
+}
+
+function createAndPlanTasks(draft, fields, old) {
+    const isFixed = fields.kind === 'fixed';
+    const repeats = fields.repeat.type !== 'never';
+    const first = firstDateFor(draft, fields);
+    const made = [];
+    let allPlaced = true;
+
+    repeatDates(first, fields.repeat).forEach((date, i) => {
+        const task = makeTask({ ...fields, date, done: !!old && old.done && i === 0 });
+        if (repeats) task.series = made.length ? made[0].id : task.id;
+
+        if (isFixed) {
+            task.start = toMin(draft.from);
+        } else if (repeats) {
+            task.due = date;
+            allPlaced = autoPlace(task, date, date) && allPlaced;
+        } else {
+            allPlaced = autoPlace(task, first, draft.due || addDays(first, NEW_TASK_SEARCH_DAYS));
+        }
+        made.push(task);
+        insertInPriorityOrder(task);
+    });
+    return { made, allPlaced };
 }
 
 function saveTask() {
-    const f = S.draft;
-    f.errors = validate(f);
-    if (Object.keys(f.errors).length) {
+    const draft = state.draft;
+    draft.errors = validate(draft);
+    if (Object.keys(draft.errors).length) {
         render();
-        const bad = $('.err');
-        if (bad) bad.scrollIntoView({ block: 'center' });
+        const firstError = $('.field-error');
+        if (firstError) firstError.scrollIntoView({ block: 'center' });
         return;
     }
-    const fixed = f.kind === 'fixed', old = f.id != null && byId(f.id);
-    const r = f.repeat.type === 'weekly' ? { type: 'weekly', days: f.repeat.days }
-        : f.repeat.type === 'custom' ? { type: 'custom', every: f.repeat.every, unit: f.repeat.unit } : { type: f.repeat.type };
-    const base = {
-        title: f.title.trim(), cat: f.cat, kind: f.kind, pri: f.pri, prot: f.prot, repeat: r,
-        travel: fixed ? f.travel : 0, dur: fixed ? toMin(f.to) - toMin(f.from) : f.h * 60 + f.m || S.settings.dur,
-        due: fixed ? null : f.due || null, dueTime: fixed || !f.due || f.dueTime === '' ? null : +f.dueTime,
-    };
-    const before = structuredClone(S.tasks);
-    // An edit that does not affect timing keeps the planned time.
-    const sameTiming = old && !fixed && old.kind === 'flex' && ['cat', 'dur', 'due', 'dueTime'].every(k => old[k] === base[k]);
-    const simple = old && old.repeat.type === 'never' && r.type === 'never';
-    const made = [];
-    let placed = true;
 
-    if (simple && sameTiming) { Object.assign(old, base); made.push(old); }
-    else if (old && JSON.stringify(old.repeat) === JSON.stringify(r) && r.type !== 'never' && sameTiming) {
-        S.tasks.filter(t => t === old || (t.series === old.series && t.date >= old.date && !t.done)).forEach(t => Object.assign(t, { ...base, due: t.due, dueTime: t.dueTime }));
-        made.push(old);
+    const old = draft.id != null ? byId(draft.id) : null;
+    const fields = taskFieldsFrom(draft);
+    const before = structuredClone(state.tasks);
+
+    let made = [old];
+    let allPlaced = true;
+    if (old && schedulingIsUnchanged(old, fields)) {
+        updateInPlace(old, fields);
     } else {
-        if (old) S.tasks = S.tasks.filter(t => t !== old && !(old.series && t.series === old.series && t.date > old.date && !t.done));
-        const plan = firstPlanDay();
-        const first = fixed ? f.date : r.type === 'never' ? (f.due && f.due < plan ? f.due : plan) : f.due || plan;
-        const dates = repeatDates(first, r);
-        dates.forEach((d, i) => {
-            const t = makeTask({ ...base, date: d, done: !!old && old.done && i === 0 });
-            if (r.type !== 'never') t.series = made.length ? made[0].id : t.id;
-            if (fixed) t.start = toMin(f.from);
-            else if (r.type === 'never') placed = autoPlace(t, first, f.due && f.due >= first ? f.due : f.due || addDays(first, 7));
-            else { t.due = d; placed = autoPlace(t, d, d) && placed; }
-            made.push(t);
-            insertTask(t);
-        });
+        if (old) removeWithUpcomingRepeats(old);
+        ({ made, allPlaced } = createAndPlanTasks(draft, fields, old));
     }
 
-    const t = made[0];
-    let msg = old ? 'Changes saved' : 'Task saved';
-    if (fixed) {
-        const moved = made.flatMap(makeRoom);
-        const clash = made.find(m => timedOn(m.date).some(x => x.id !== m.id && locked(x) && x.start < endOf(m) && endOf(x) > m.start));
-        if (clash) msg += `. It overlaps another commitment on ${fmtDate(clash.date)}`;
-        else if (moved.length) msg += `. ${plural(moved.length, 'flexible task')} made room for it`;
-        goTab('calendar');
-        S.calMode = 'weekly';
-        S.calDate = t.date;
-        S.scrollTo = 'day-' + t.date;
-    } else {
-        if (!S.settings.auto) msg += '. Choose a time for it in your calendar';
-        else if (!placed) msg += '. No free time fits it yet';
-        else if (t.start != null) msg += `. Planned for ${fmtDate(t.date)}, ${fmtTime(t.start)}`;
-        openTasks(t.date);
-    }
-    S.draft = null;
-    toast(msg, 'Undo', () => { S.tasks = before; });
+    const message = fields.kind === 'fixed' ? afterSavingFixed(made, old) : afterSavingFlexible(made[0], old, allPlaced);
+    state.draft = null;
+    toast(message, undoButton(before));
 }
 
-function rank(id, dir) {
-    const list = taskList().filter(t => t.kind === 'flex' && (S.status === 'all' || (S.status === 'done') === t.done));
-    const t = byId(+id), other = list[list.indexOf(t) + dir];
-    if (!other) return;
-    const i = S.tasks.indexOf(t), j = S.tasks.indexOf(other);
-    S.tasks[i] = other;
-    S.tasks[j] = t;
+function afterSavingFixed(made, old) {
+    const moved = made.flatMap(makeRoomFor);
+    const clash = made.find(overlapsImmovableTask);
+    let message = old ? 'Changes saved' : 'Task saved';
+    if (clash) message += `. It overlaps another commitment on ${fmtDate(clash.date)}`;
+    else if (moved.length) message += `. ${plural(moved.length, 'flexible task')} made room for it`;
+
+    const firstDate = made[0].date;
+    switchTab('calendar');
+    state.calMode = 'weekly';
+    state.calDate = firstDate;
+    state.scrollTo = 'day-' + firstDate;
+    return message;
+}
+
+function afterSavingFlexible(task, old, allPlaced) {
+    let message = old ? 'Changes saved' : 'Task saved';
+    if (!state.settings.auto) message += '. Choose a time for it in your calendar';
+    else if (!allPlaced) message += '. No free time fits it yet';
+    else if (task.start != null) message += `. Planned for ${fmtDate(task.date)}, ${fmtTime(task.start)}`;
+    openTasks(task.date);
+    return message;
+}
+
+const overlapsImmovableTask = task => timedOn(task.date).some(other =>
+    other.id !== task.id && isImmovable(other) && other.start < endOf(task) && endOf(other) > task.start);
+
+function swapWithNeighbour(id, direction) {
+    const shownFlexTasks = filteredTasks().filter(t => t.kind === 'flex' && matchesStatus(t));
+    const task = byId(+id);
+    const neighbour = shownFlexTasks[shownFlexTasks.indexOf(task) + direction];
+    if (!neighbour) return;
+    const i = state.tasks.indexOf(task);
+    const j = state.tasks.indexOf(neighbour);
+    state.tasks[i] = neighbour;
+    state.tasks[j] = task;
 }
 
 function carryToTomorrow() {
-    const list = unfinished(), d = addDays(S.today, 1);
-    undoable(() => list.forEach(t => {
-        t.date = d;
-        t.start = null;
-        t.start = findSlot(t, d, { except: [t.id] });
-    }), '');
-    const noTime = list.filter(t => t.start == null).length;
-    const before = $('#toast button') && $('#toast button').onclick;
-    toast(`${plural(list.length, 'task')} moved to ${DAY_LONG[weekday(d)]}${noTime ? ` (${noTime} without a set time)` : ''}`, `View ${DAY_LONG[weekday(d)]}`, () => openDay(d));
-    const undo = document.createElement('button');
-    undo.textContent = 'Undo';
-    undo.onclick = before;
-    $('#toast').append(undo);
-    S.notes = S.notes.filter(n => n.id !== 'wrap');
+    const tasks = unfinishedTasks();
+    const tomorrow = addDays(state.today, 1);
+    const dayName = DAY_LONG[weekday(tomorrow)];
+    const before = structuredClone(state.tasks);
+
+    tasks.forEach(task => {
+        task.date = tomorrow;
+        task.start = null;
+        task.start = findSlot(task, tomorrow, { ignoring: [task.id] });
+    });
+
+    const withoutTime = tasks.filter(t => t.start == null).length;
+    const withoutTimeNote = withoutTime ? ` (${withoutTime} without a set time)` : '';
+    toast(`${plural(tasks.length, 'task')} moved to ${dayName}${withoutTimeNote}`,
+        [`View ${dayName}`, () => openDay(tomorrow)],
+        undoButton(before));
+    clearNotes('wrap');
 }
 
-/* ---------- Demo moments ---------- */
-function prepareMonday() {
-    if (S.mondayReady) return;
-    S.mondayReady = true;
-    const has = re => S.tasks.some(t => re.test(t.title) && t.date === MONDAY);
-    if (!has(/chart/i)) {
-        const t = makeTask({ title: 'Chart review', date: MONDAY, dur: 30, due: MONDAY, pri: 2 });
-        if (freeIn(MONDAY, 720, 750).some(g => g.end - g.start === 30)) t.start = 720; else autoPlace(t, MONDAY, MONDAY);
-        insertTask(t);
+const MOMENT_TIME = {
+    plan: atTime(21, 30),
+    gap: atTime(9, 30),
+    late: NOON,
+    break: atTime(16, 15),
+    wrap: atTime(22),
+};
+
+function addSundayPlansIfSkipped() {
+    if (state.mondayReady) return;
+    state.mondayReady = true;
+    const hasMondayTask = pattern => state.tasks.some(t => pattern.test(t.title) && t.date === MONDAY);
+
+    if (!hasMondayTask(/chart/i)) {
+        const chartReview = makeTask({ title: 'Chart review', date: MONDAY, dur: 30, due: MONDAY, priority: 2 });
+        const isFreeAfterLastMorningPatient = freeIn(MONDAY, NOON, atTime(12, 30)).some(gap => gapLength(gap) === 30);
+        if (isFreeAfterLastMorningPatient) chartReview.start = NOON;
+        else autoPlace(chartReview, MONDAY, MONDAY);
+        insertInPriorityOrder(chartReview);
     }
-    if (!has(/soccer/i)) insertTask(makeTask({ title: 'Soccer pickup', cat: 'home', kind: 'fixed', date: MONDAY, start: 1080, dur: 30, travel: 15 }));
+    if (!hasMondayTask(/soccer/i)) {
+        insertInPriorityOrder(makeTask({ title: 'Soccer pickup', category: 'home', kind: 'fixed', date: MONDAY, start: atTime(18), dur: 30, travel: 15 }));
+    }
+}
+
+function restorePlanFromBeforeDelay() {
+    if (!state.beforeDelay) return;
+    state.tasks = state.beforeDelay;
+    state.beforeDelay = null;
+}
+
+function markEndedCommitmentsDone(momentId) {
+    const isMonday = momentId !== 'plan';
+    const stillRunningAtNow = momentId === 'late';
+    state.tasks.filter(t => t.date === MONDAY && t.kind === 'fixed').forEach(t => {
+        const end = endOf(t);
+        t.done = isMonday && (end < state.now || (end === state.now && !stillRunningAtNow));
+    });
+}
+
+function showOnLockScreen(momentId) {
+    const note = momentNote();
+    state.lock = { note };
+    state.screen = 'lock';
+    clearNotes(momentId);
+    if (note) state.notes.unshift({ id: momentId, when: fmtTime(state.now), ...note });
 }
 
 function setMoment(id) {
     hideToast();
-    if (id === 'late' && S.beforeDelay) { S.tasks = S.beforeDelay; S.beforeDelay = null; }
-    S.moment = id;
-    S.sheet = null;
-    S.delay = null;
-    S.back = [];
-    S.lateDismissed = [];
-    const monday = id !== 'plan';
-    S.today = monday ? MONDAY : SUNDAY;
-    S.now = { plan: 1290, gap: 570, late: 720, break: 975, wrap: 1320 }[id];
-    if (monday) prepareMonday();
+    if (id === 'late') restorePlanFromBeforeDelay();
+    Object.assign(state, { moment: id, sheet: null, delay: null, back: [], lateDismissed: [] });
+
+    const isMonday = id !== 'plan';
+    state.today = isMonday ? MONDAY : SUNDAY;
+    state.now = MOMENT_TIME[id];
+    if (isMonday) addSundayPlansIfSkipped();
     if (id === 'break') {
-        const g = freeIn(MONDAY, 975, 1320).find(x => x.end - x.start >= 10);
-        if (g) S.now = g.start;
+        const firstFreeGap = freeIn(MONDAY, MOMENT_TIME.break, DAY_END).find(gap => gapLength(gap) >= SHORTEST_USEFUL_GAP);
+        if (firstFreeGap) state.now = firstFreeGap.start;
     }
-    // Fixed commitments that have ended count as done, except the one that is running late.
-    S.tasks.filter(t => t.date === MONDAY && t.kind === 'fixed').forEach(t => {
-        t.done = monday && (endOf(t) < S.now || (endOf(t) === S.now && id !== 'late'));
-    });
-    S.calDate = S.taskDate = S.monthSel = S.today;
-    S.month = '2026-11-01';
-    S.calMode = 'daily';
-    if (!monday) { S.screen = 'home'; S.notes = []; return; }
-    const note = momentNote();
-    S.lock = { note };
-    S.screen = 'lock';
-    S.notes = S.notes.filter(n => n.id !== id);
-    if (note) S.notes.unshift({ id, when: fmtTime(S.now), ...note });
+    markEndedCommitmentsDone(id);
+
+    state.calDate = state.taskDate = state.monthSel = state.today;
+    state.month = '2026-11-01';
+    state.calMode = 'daily';
+
+    if (isMonday) {
+        showOnLockScreen(id);
+    } else {
+        state.screen = 'home';
+        state.notes = [];
+    }
 }
-const clearNote = () => { S.notes = S.notes.filter(n => n.id !== S.moment); };
-function dismissOnLock(msg) { clearNote(); S.lock.note = null; if (msg) toast(msg); }
+
+function clearNotes(id) {
+    state.notes = state.notes.filter(n => n.id !== id);
+}
+
+function dismissOnLock(message) {
+    clearNotes(state.moment);
+    state.lock.note = null;
+    if (message) toast(message);
+}
 
 function startDelay(id) {
-    S.delay = { id: +id, min: 30, idx: 0 };
-    if (S.screen === 'lock') S.back = ['calendar'];
-    go('delay');
+    state.delay = { id: +id, min: 30, idx: 0 };
+    if (state.screen === 'lock') state.back = ['calendar'];
+    openScreen('delay');
 }
 
-/* ---------- Click actions ---------- */
-const ACTIONS = {
-    reset: () => { resetState(); hideToast(); },
-    moment: setMoment,
-    nav: s => { goTab(s); if (s === 'tasks') openTasks(S.today); if (s === 'calendar' && S.calMode === 'daily' && S.calDate === S.today) S.scrollTo = 'now'; },
-    back: () => { S.screen = S.back.pop() || 'home'; },
-    sheet: type => { S.sheet = { type }; },
-    scrim: () => { S.sheet = null; },
-    closeSheet: () => { S.sheet = null; },
-    menuCal: m => { goTab('calendar'); S.calMode = m; S.calDate = S.monthSel = S.today; S.month = S.today.slice(0, 8) + '01'; },
-    openDay, openTasks,
+function importSample(source) {
+    if (source === 'notes') {
+        const day = firstPlanningDay();
+        [['Sign referral letters', 15], ['Reply to emails', 20]].forEach(([title, dur]) => {
+            const task = makeTask({ title, dur, priority: 1 });
+            autoPlace(task, day, addDays(day, NEW_TASK_SEARCH_DAYS));
+            insertInPriorityOrder(task);
+        });
+        toast('2 tasks added from your phone notes');
+    } else {
+        insertInPriorityOrder(makeTask({ title: 'Parent-teacher meeting', category: 'home', kind: 'fixed', date: '2026-12-03', start: atTime(18), dur: 30, travel: 15 }));
+        toast('Parent-teacher meeting added on Thu, Dec 3');
+    }
+}
 
-    // Form
+function openFromNote(note) {
+    if (note.open === 'wrap') openTasks(state.today);
+    else openDay(state.today);
+}
+
+const wrapIndex = (index, count) => (index + count) % count;
+
+const toggleIn = (list, item) => list.includes(item) ? list.filter(x => x !== item) : [...list, item];
+
+const ACTIONS = {
+    reset: () => {
+        resetState();
+        hideToast();
+    },
+    moment: setMoment,
+    nav: screen => {
+        switchTab(screen);
+        if (screen === 'tasks') openTasks(state.today);
+        if (screen === 'calendar') scrollToNowIfToday();
+    },
+    back: () => { state.screen = state.back.pop() || 'home'; },
+    sheet: type => { state.sheet = { type }; },
+    closeBackdrop: () => { state.sheet = null; },
+    closeSheet: () => { state.sheet = null; },
+    menuCal: mode => {
+        switchTab('calendar');
+        state.calMode = mode;
+        state.calDate = state.monthSel = state.today;
+        state.month = monthStart(state.today);
+    },
+    openDay,
+    openTasks,
+
     newTask: () => openForm(),
-    formCat: c => { S.draft.cat = c; delete S.draft.errors.cat; },
-    formFixed: () => { const f = S.draft; f.kind = f.kind === 'fixed' ? 'flex' : 'fixed'; f.errors = {}; },
-    formMore: () => { S.draft.more = !S.draft.more; },
-    formPri: p => { S.draft.pri = +p; },
-    formProt: () => { S.draft.prot = !S.draft.prot; },
-    formDay: d => { const r = S.draft.repeat; r.days = r.days.includes(+d) ? r.days.filter(x => x !== +d) : [...r.days, +d]; },
+    formCategory: category => {
+        state.draft.category = category;
+        delete state.draft.errors.category;
+    },
+    formFixed: () => {
+        const draft = state.draft;
+        draft.kind = draft.kind === 'fixed' ? 'flex' : 'fixed';
+        draft.errors = {};
+    },
+    formMore: () => { state.draft.more = !state.draft.more; },
+    formPriority: priority => { state.draft.priority = +priority; },
+    formProtected: () => { state.draft.isProtected = !state.draft.isProtected; },
+    formDay: day => {
+        const repeat = state.draft.repeat;
+        repeat.days = toggleIn(repeat.days, +day);
+    },
     saveTask,
 
-    // My Tasks
-    status: v => { S.status = v; },
-    typeFilter: v => { S.typeFilter = v; },
-    taskDay: n => { S.taskDate = addDays(S.taskDate, +n); },
-    toggleDone: id => { const t = byId(+id); t.done = !t.done; },
-    rankUp: id => rank(id, -1),
-    rankDown: id => rank(id, 1),
+    status: status => { state.status = status; },
+    typeFilter: type => { state.typeFilter = type; },
+    taskDay: days => { state.taskDate = addDays(state.taskDate, +days); },
+    toggleDone: id => {
+        const task = byId(+id);
+        task.done = !task.done;
+    },
+    rankUp: id => swapWithNeighbour(id, -1),
+    rankDown: id => swapWithNeighbour(id, 1),
     editTask: id => openForm(byId(+id)),
     deleteTask: id => {
-        const t = byId(+id);
-        if (t.series) S.sheet = { type: 'remove', id: t.id };
-        else undoable(() => dropTask(t), `Deleted ${t.title}`);
+        const task = byId(+id);
+        const askWhichRepeatsToDelete = () => { state.sheet = { type: 'remove', id: task.id }; };
+        if (task.series) askWhichRepeatsToDelete();
+        else changeTasksWithUndo(() => dropTask(task), `Deleted ${task.title}`);
     },
-    removeOne: id => { const t = byId(+id); S.sheet = null; undoable(() => dropTask(t), `Deleted ${t.title}`); },
-    removeAll: id => { const t = byId(+id); S.sheet = null; undoable(() => { S.tasks = S.tasks.filter(x => x.series !== t.series || x.date < t.date); }, `Deleted repeating ${t.title}`); },
+    removeOne: id => {
+        const task = byId(+id);
+        state.sheet = null;
+        changeTasksWithUndo(() => dropTask(task), `Deleted ${task.title}`);
+    },
+    removeAll: id => {
+        const task = byId(+id);
+        state.sheet = null;
+        changeTasksWithUndo(() => {
+            state.tasks = state.tasks.filter(t => t.series !== task.series || t.date < task.date);
+        }, `Deleted repeating ${task.title}`);
+    },
     carry: carryToTomorrow,
 
-    // Calendar
-    calMode: m => { S.calMode = m; if (m === 'monthly') { S.monthSel = S.calDate; S.month = S.calDate.slice(0, 8) + '01'; } if (m === 'daily' && S.calDate === S.today) S.scrollTo = 'now'; },
-    calDay: n => { S.calDate = addDays(S.calDate, +n); if (S.calDate === S.today && S.calMode === 'daily') S.scrollTo = 'now'; },
-    calMonth: n => { S.month = addMonths(S.month, +n); S.monthSel = S.month === S.today.slice(0, 8) + '01' ? S.today : S.month; S.calDate = S.monthSel; },
-    monthSel: d => { S.monthSel = S.calDate = d; },
-    gapSheet: v => { const [start, end] = v.split(',').map(Number); S.sheet = { type: 'gap', gap: { start, end } }; },
-    useGap: v => {
-        const [id, start] = v.split(',').map(Number), t = byId(id);
-        S.sheet = null;
-        undoable(() => { t.date = S.calDate; t.start = start; }, `${t.title} added at ${fmtTime(start)}`);
-        S.notes = S.notes.filter(n => n.id !== 'gap');
+    calMode: mode => {
+        state.calMode = mode;
+        if (mode === 'monthly') {
+            state.monthSel = state.calDate;
+            state.month = monthStart(state.calDate);
+        }
+        scrollToNowIfToday();
     },
-    complete: id => { const t = byId(+id); S.notes = S.notes.filter(n => n.id !== 'late'); undoable(() => { t.done = true; }, `${t.title} complete`); },
-    dismissLate: id => { S.lateDismissed.push(+id); },
+    calDay: days => {
+        state.calDate = addDays(state.calDate, +days);
+        scrollToNowIfToday();
+    },
+    calMonth: months => {
+        state.month = addMonths(state.month, +months);
+        const isCurrentMonth = state.month === monthStart(state.today);
+        state.monthSel = isCurrentMonth ? state.today : state.month;
+        state.calDate = state.monthSel;
+    },
+    monthSel: date => { state.monthSel = state.calDate = date; },
+    gapSheet: range => {
+        const [start, end] = range.split(',').map(Number);
+        state.sheet = { type: 'gap', gap: { start, end } };
+    },
+    useGap: value => {
+        const [id, start] = value.split(',').map(Number);
+        const task = byId(id);
+        state.sheet = null;
+        changeTasksWithUndo(() => {
+            task.date = state.calDate;
+            task.start = start;
+        }, `${task.title} added at ${fmtTime(start)}`);
+        clearNotes('gap');
+    },
+    complete: id => {
+        const task = byId(+id);
+        clearNotes('late');
+        changeTasksWithUndo(() => { task.done = true; }, `${task.title} complete`);
+    },
+    dismissLate: id => { state.lateDismissed.push(+id); },
 
-    // Delay and suggested changes
     delay: startDelay,
-    delayMin: m => { S.delay.min = +m; },
-    suggest: () => { S.delay.plan = buildOptions(byId(S.delay.id), S.delay.min); S.delay.idx = 0; go('suggest'); },
-    optNav: n => { const d = S.delay, len = d.plan.options.length; d.idx = (d.idx + +n + len) % len; },
-    keepOriginal: () => { goTab('calendar'); S.calMode = 'daily'; S.calDate = S.today; S.scrollTo = 'now'; toast('Original plan kept'); },
+    delayMin: minutes => { state.delay.min = +minutes; },
+    suggest: () => {
+        state.delay.plan = recoveryOptions(byId(state.delay.id), state.delay.min);
+        state.delay.idx = 0;
+        openScreen('suggest');
+    },
+    optNav: step => {
+        const delay = state.delay;
+        delay.idx = wrapIndex(delay.idx + +step, delay.plan.options.length);
+    },
+    keepOriginal: () => {
+        showTodaySchedule();
+        toast('Original plan kept');
+    },
     acceptPlan: () => {
-        const { id, min, idx, plan } = S.delay, o = plan.options[idx], moved = o.moves.map(m => byId(m.id).title);
-        const before = structuredClone(S.tasks);
+        const { id, min, idx, plan } = state.delay;
+        const choice = plan.options[idx];
+        const movedTitles = choice.moves.map(m => byId(m.id).title);
+        const before = structuredClone(state.tasks);
+
         byId(id).dur += min;
-        o.moves.forEach(m => Object.assign(byId(m.id), { date: m.date, start: m.start }));
-        if (S.moment === 'late') S.beforeDelay = structuredClone(before);
-        S.notes = S.notes.filter(n => n.id !== 'late');
-        goTab('calendar');
-        S.calMode = 'daily';
-        S.calDate = S.today;
-        S.scrollTo = 'now';
-        toast(`Schedule updated. ${moved.length ? `Moved: ${moved.join(', ')}` : 'Nothing else moved'}`, 'Undo', () => { S.tasks = before; S.beforeDelay = null; });
+        choice.moves.forEach(m => Object.assign(byId(m.id), { date: m.date, start: m.start }));
+        if (state.moment === 'late') state.beforeDelay = structuredClone(before);
+        clearNotes('late');
+        showTodaySchedule();
+
+        const summary = movedTitles.length ? `Moved: ${movedTitles.join(', ')}` : 'Nothing else moved';
+        toast(`Schedule updated. ${summary}`, ['Undo', () => {
+            state.tasks = before;
+            state.beforeDelay = null;
+        }]);
     },
 
-    // Notifications
-    unlock: () => goTab('home'),
-    noteOpen: () => { const wrap = S.lock.note.open === 'wrap'; clearNote(); goTab('home'); wrap ? openTasks(S.today) : openDay(S.today); },
-    noteFromList: i => { const n = S.notes.splice(+i, 1)[0]; S.sheet = null; n.open === 'wrap' ? openTasks(S.today) : openDay(S.today); },
-    noteDelay: () => { const a = currentAppt(); clearNote(); S.calDate = S.today; startDelay(a.id); },
-    noteFinished: () => { currentAppt().done = true; dismissOnLock('Appointment marked as finished'); },
+    unlock: () => switchTab('home'),
+    noteOpen: () => {
+        const note = state.lock.note;
+        clearNotes(state.moment);
+        switchTab('home');
+        openFromNote(note);
+    },
+    noteFromList: index => {
+        const [note] = state.notes.splice(+index, 1);
+        state.sheet = null;
+        openFromNote(note);
+    },
+    noteDelay: () => {
+        const appt = runningAppointment();
+        clearNotes(state.moment);
+        state.calDate = state.today;
+        startDelay(appt.id);
+    },
+    noteFinished: () => {
+        runningAppointment().done = true;
+        dismissOnLock('Appointment marked as finished');
+    },
     noteBreak: () => {
-        const g = freeIn(S.today, S.now, 1320)[0], dur = Math.min(30, g.end - g.start);
-        undoable(() => insertTask(makeTask({ title: 'Personal break', cat: 'personal', kind: 'fixed', prot: true, date: S.today, start: S.now, dur })), `${fmtDur(dur)} break added to your schedule`);
+        const gap = freeIn(state.today, state.now, DAY_END)[0];
+        const dur = Math.min(BREAK_LENGTH_LIMIT, gapLength(gap));
+        const breakTask = makeTask({ title: 'Personal break', category: 'personal', kind: 'fixed', isProtected: true, date: state.today, start: state.now, dur });
+        changeTasksWithUndo(() => insertInPriorityOrder(breakTask), `${fmtDur(dur)} break added to your schedule`);
         dismissOnLock();
     },
     noteDismiss: () => dismissOnLock('Okay, nothing was added'),
-    noteDecide: () => { clearNote(); openTasks(S.today); },
-    noteCarry: () => { clearNote(); openTasks(S.today); carryToTomorrow(); },
+    noteDecide: () => {
+        clearNotes(state.moment);
+        openTasks(state.today);
+    },
+    noteCarry: () => {
+        clearNotes(state.moment);
+        openTasks(state.today);
+        carryToTomorrow();
+    },
 
-    // Profile
-    setting: k => { S.settings[k] = !S.settings[k]; },
-    saveName: () => { const v = $('#name-in').value.trim(); if (v) S.settings.name = v; S.sheet = null; },
-    connect: k => {
-        S.settings.sources[k] = true;
-        if (k === 'notes') {
-            const day = firstPlanDay();
-            [['Sign referral letters', 15], ['Reply to emails', 20]].forEach(([title, dur]) => {
-                const t = makeTask({ title, dur, pri: 1 });
-                autoPlace(t, day, addDays(day, 7));
-                insertTask(t);
-            });
-            toast('2 tasks added from your phone notes');
-        } else {
-            insertTask(makeTask({ title: 'Parent-teacher meeting', cat: 'home', kind: 'fixed', date: '2026-12-03', start: 1080, dur: 30, travel: 15 }));
-            toast('Parent-teacher meeting added on Thu, Dec 3');
-        }
+    setting: key => { state.settings[key] = !state.settings[key]; },
+    saveName: () => {
+        const name = $('#name-in').value.trim();
+        if (name) state.settings.name = name;
+        state.sheet = null;
+    },
+    connect: source => {
+        state.settings.sources[source] = true;
+        importSample(source);
     },
 };
 
-/* ---------- Events ---------- */
 document.addEventListener('click', e => {
     const el = e.target.closest('[data-act]');
-    if (!el || el.disabled || (el.dataset.act === 'scrim' && e.target !== el)) return;
-    const screen = S.screen, shown = toastCount;
+    if (!el || el.disabled) return;
+    const clickedInsideSheet = el.dataset.act === 'closeBackdrop' && e.target !== el;
+    if (clickedInsideSheet) return;
+
+    const screenBefore = state.screen;
+    const toastsBefore = toastsShown;
     ACTIONS[el.dataset.act](el.dataset.v);
     render();
-    if (S.screen !== screen && toastCount === shown) hideToast(); // messages do not follow the user to another screen
+
+    const leftScreen = state.screen !== screenBefore;
+    const showedNewToast = toastsShown !== toastsBefore;
+    if (leftScreen && !showedNewToast) hideToast();
 });
 
 document.addEventListener('input', e => {
-    const k = e.target.dataset.f, f = S.draft;
-    if (!k || !f) return;
-    const v = e.target.value, group = e.target.closest('.field');
-    if (group) { // a corrected field should not keep showing its error
-        group.querySelectorAll('.err').forEach(x => x.remove());
-        group.querySelectorAll('.bad').forEach(x => x.classList.remove('bad'));
-    }
-    delete f.errors[['from', 'to'].includes(k) ? 'time' : k];
-    if (['h', 'm', 'travel'].includes(k)) f[k] = +v;
-    else if (k === 'every') f.repeat.every = +v;
-    else if (k === 'unit') f.repeat.unit = v;
-    else if (k === 'rtype') {
-        f.repeat.type = v;
-        if (v === 'weekly' && !f.repeat.days.length) f.repeat.days = [weekday((f.kind === 'fixed' ? f.date : f.due) || firstPlanDay())];
-    } else f[k] = v;
-    if (k === 'due') $('#dt-wrap').classList.toggle('hidden', !v);
-    if (k === 'from' && v && !f.to) { f.to = toHHMM(Math.min(toMin(v) + 30, 1439)); $('#f-e').value = f.to; }
-    if (['rtype', 'h', 'm'].includes(k)) render();
+    const field = e.target.dataset.f;
+    const draft = state.draft;
+    if (!field || !draft) return;
+    const value = e.target.value;
+
+    clearFieldError(e.target, field, draft);
+    updateDraft(draft, field, value);
+
+    if (field === 'due') $('#dt-wrap').classList.toggle('hidden', !value);
+    if (field === 'from' && value && !draft.to) fillInEndTime(draft, value);
+    if (FIELDS_THAT_RESHAPE_FORM.includes(field)) render();
 });
 
+function fillInEndTime(draft, start) {
+    draft.to = toHHMM(Math.min(toMin(start) + DEFAULT_FIXED_TASK_LENGTH, LAST_MINUTE_OF_DAY));
+    $('#f-e').value = draft.to;
+}
+
+function clearFieldError(input, field, draft) {
+    const group = input.closest('.field');
+    if (group) {
+        group.querySelectorAll('.field-error').forEach(el => el.remove());
+        group.querySelectorAll('.invalid').forEach(el => el.classList.remove('invalid'));
+    }
+    const errorKey = field === 'from' || field === 'to' ? 'time' : field;
+    delete draft.errors[errorKey];
+}
+
+const taskDateOf = draft => (draft.kind === 'fixed' ? draft.date : draft.due) || firstPlanningDay();
+
+function updateDraft(draft, field, value) {
+    switch (field) {
+        case 'h':
+        case 'm':
+        case 'travel':
+            draft[field] = +value;
+            break;
+        case 'every':
+            draft.repeat.every = +value;
+            break;
+        case 'unit':
+            draft.repeat.unit = value;
+            break;
+        case 'rtype':
+            draft.repeat.type = value;
+            if (value === 'weekly' && !draft.repeat.days.length) draft.repeat.days = [weekday(taskDateOf(draft))];
+            break;
+        default:
+            draft[field] = value;
+    }
+}
+
 document.addEventListener('change', e => {
-    const { setting, set } = e.target.dataset, v = e.target.value;
-    if (set) S[set] = v;
-    else if (setting === 'hours') [S.settings.workStart, S.settings.workEnd] = v.split('-').map(Number);
-    else if (setting) S.settings[setting] = setting === 'order' ? v : +v;
+    const { setting, set: stateKey } = e.target.dataset;
+    const value = e.target.value;
+    if (stateKey) state[stateKey] = value;
+    else if (setting === 'hours') [state.settings.workStart, state.settings.workEnd] = value.split('-').map(Number);
+    else if (setting === 'order') state.settings.order = value;
+    else if (setting) state.settings[setting] = +value;
     else return;
     render();
 });
 
 document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && S.sheet) { S.sheet = null; render(); }
+    if (e.key === 'Escape' && state.sheet) {
+        state.sheet = null;
+        render();
+    }
 });
 
-// Swipe up on the lock screen
-let swipeY = null;
-document.addEventListener('pointerdown', e => { swipeY = S.screen === 'lock' && e.target.closest('.lock') ? e.clientY : null; });
+let swipeStartY = null;
+
+document.addEventListener('pointerdown', e => {
+    const isOnLockScreen = state.screen === 'lock' && e.target.closest('.lock-screen');
+    swipeStartY = isOnLockScreen ? e.clientY : null;
+});
+
 document.addEventListener('pointerup', e => {
-    if (swipeY != null && swipeY - e.clientY > 60) { ACTIONS.unlock(); render(); }
-    swipeY = null;
+    const swipedUp = swipeStartY != null && swipeStartY - e.clientY > MIN_SWIPE_DISTANCE;
+    if (swipedUp) {
+        ACTIONS.unlock();
+        render();
+    }
+    swipeStartY = null;
 });
 
 resetState();

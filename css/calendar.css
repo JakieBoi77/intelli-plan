@@ -1,0 +1,246 @@
+.kind-legend {
+    display: flex;
+    gap: 14px;
+    justify-content: center;
+    font-size: 12px;
+    color: var(--text-muted);
+    margin: 8px 0 12px;
+}
+
+.kind-legend span {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+}
+
+.schedule-row {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 6px;
+}
+
+.schedule-row .time {
+    width: 62px;
+    flex: none;
+    text-align: right;
+    font-size: 12px;
+    color: var(--text-muted);
+    padding-top: 9px;
+}
+
+.schedule-block {
+    flex: 1;
+    min-width: 0;
+    border-radius: 12px;
+    padding: 8px 12px;
+    background: var(--category-background);
+    border-left: 5px solid var(--category-color);
+}
+
+.schedule-block .space-between b {
+    overflow-wrap: anywhere;
+}
+
+.schedule-block .space-between svg {
+    color: var(--category-color);
+}
+
+.schedule-block.past {
+    opacity: .62;
+}
+
+.schedule-block.done b {
+    text-decoration: line-through;
+}
+
+.schedule-block.running {
+    background: var(--surface);
+    box-shadow: 0 0 0 2px var(--category-color);
+}
+
+.late-prompt {
+    background: var(--warning-soft);
+    border-radius: 10px;
+    padding: 8px 4px 8px 12px;
+    margin-top: 8px;
+    display: flex;
+    align-items: center;
+    color: var(--warning);
+}
+
+.late-prompt div {
+    flex: 1;
+}
+
+.late-prompt .icon-button {
+    width: 36px;
+    height: 36px;
+}
+
+.free-gap {
+    flex: 1;
+    border: 1.5px dashed #94a8a3;
+    border-radius: 12px;
+    padding: 8px 12px;
+}
+
+.free-gap.has-suggestion {
+    background: var(--surface);
+    border-color: var(--primary);
+}
+
+.travel-row {
+    flex: 1;
+    font-size: 13px;
+    color: var(--text-muted);
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    padding: 4px 12px;
+}
+
+.now-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--danger);
+    font-size: 12px;
+    font-weight: 700;
+    margin: 2px 0 6px;
+}
+
+.now-line::after {
+    content: "";
+    flex: 1;
+    height: 2px;
+    background: var(--danger);
+}
+
+.now-line span {
+    width: 62px;
+    text-align: right;
+}
+
+.week-strip {
+    display: flex;
+    gap: 5px;
+    margin: 6px 0 4px;
+}
+
+.week-strip button {
+    flex: 1;
+    text-align: center;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 6px 0;
+    font-size: 13px;
+    min-height: 62px;
+}
+
+.week-strip b {
+    display: block;
+    font-size: 16px;
+}
+
+.today {
+    background: var(--primary-soft) !important;
+    border-color: var(--primary) !important;
+}
+
+.busy-dots {
+    display: flex;
+    gap: 2px;
+    justify-content: center;
+    height: 6px;
+    margin-top: 2px;
+}
+
+.busy-dots i {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--primary);
+}
+
+.agenda button {
+    display: flex;
+    gap: 12px;
+    width: 100%;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    align-items: center;
+}
+
+.agenda button:last-child {
+    border: 0;
+}
+
+.agenda .time {
+    width: 66px;
+    flex: none;
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+.agenda .agenda-details {
+    flex: 1;
+    min-width: 0;
+    border-left: 4px solid var(--category-color);
+    padding-left: 10px;
+}
+
+.agenda .agenda-details small {
+    color: var(--text-muted);
+    display: block;
+}
+
+.agenda svg {
+    color: var(--category-color);
+}
+
+.month-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 2px;
+    text-align: center;
+}
+
+.month-grid span {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-muted);
+    padding: 4px 0;
+}
+
+.month-grid button {
+    text-align: center;
+    min-height: 44px;
+    border-radius: 12px;
+    border: 1.5px solid transparent;
+}
+
+.month-grid button.selected {
+    background: var(--primary) !important;
+    color: #fff;
+}
+
+.month-grid button.selected .busy-dots i {
+    background: #fff;
+}
+
+.day-summary {
+    padding: 14px;
+    margin-top: 14px;
+}
+
+.day-summary .summary-line {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 4px 0;
+}
+
+.day-summary .summary-line svg {
+    color: var(--category-color);
+}

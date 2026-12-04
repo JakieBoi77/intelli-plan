@@ -1,75 +1,125 @@
-// Sample data, app state, and date/time helpers.
-// Dates are 'YYYY-MM-DD' strings; times are minutes after midnight.
-
 const CATS = { work: 'Work', home: 'Home', personal: 'Personal' };
 const PRIORITY = { 1: 'Low', 2: 'Medium', 3: 'High' };
 const DAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DAY_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const SUNDAY = '2026-11-29', MONDAY = '2026-11-30';
+const SUNDAY = '2026-11-29';
+const MONDAY = '2026-11-30';
 
-const toDate = d => new Date(d + 'T12:00:00');
+const atTime = (hour, minute = 0) => hour * 60 + minute;
+const NOON = atTime(12);
+const MINUTES_PER_DAY = atTime(24);
+const LAST_MINUTE_OF_DAY = MINUTES_PER_DAY - 1;
+
 const pad = n => String(n).padStart(2, '0');
-const toIso = x => `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
-const addDays = (d, n) => { const x = toDate(d); x.setDate(x.getDate() + n); return toIso(x); };
-const addMonths = (d, n) => { // clamps to the last day, e.g. Jan 31 + 1 month = Feb 28
-    const x = toDate(d), day = x.getDate();
-    x.setDate(1);
-    x.setMonth(x.getMonth() + n);
-    x.setDate(Math.min(day, new Date(x.getFullYear(), x.getMonth() + 1, 0).getDate()));
-    return toIso(x);
-};
-const weekday = d => toDate(d).getDay();
-const weekStart = d => addDays(d, -((weekday(d) + 6) % 7));
-const fmtDate = d => { const x = toDate(d); return `${DAY_SHORT[x.getDay()]}, ${MONTHS[x.getMonth()].slice(0, 3)} ${x.getDate()}`; };
-const fmtDateYear = d => `${fmtDate(d)}, ${d.slice(0, 4)}`;
-const fmtTime = m => `${Math.floor(m / 60) % 12 || 12}:${pad(m % 60)} ${m % 1440 < 720 ? 'am' : 'pm'}`;
-const fmtRange = (s, dur) => `${fmtTime(s)} – ${fmtTime(s + dur)}`;
-const fmtDur = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
-const toMin = hhmm => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
-const toHHMM = m => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+const toDate = isoDate => new Date(isoDate + 'T12:00:00');
+const toIsoDate = date => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+const daysInMonth = date => new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+
+function addDays(isoDate, days) {
+    const date = toDate(isoDate);
+    date.setDate(date.getDate() + days);
+    return toIsoDate(date);
+}
+
+function addMonths(isoDate, months) {
+    const date = toDate(isoDate);
+    const dayOfMonth = date.getDate();
+    date.setDate(1);
+    date.setMonth(date.getMonth() + months);
+    date.setDate(Math.min(dayOfMonth, daysInMonth(date)));
+    return toIsoDate(date);
+}
+
+const weekday = isoDate => toDate(isoDate).getDay();
+const weekStart = isoDate => addDays(isoDate, -((weekday(isoDate) + 6) % 7));
+
+function fmtDate(isoDate) {
+    const date = toDate(isoDate);
+    return `${DAY_SHORT[date.getDay()]}, ${MONTHS[date.getMonth()].slice(0, 3)} ${date.getDate()}`;
+}
+
+const fmtDateYear = isoDate => `${fmtDate(isoDate)}, ${isoDate.slice(0, 4)}`;
+const fmtClock = minutes => `${Math.floor(minutes / 60) % 12 || 12}:${pad(minutes % 60)}`;
+const fmtTime = minutes => `${fmtClock(minutes)} ${minutes % MINUTES_PER_DAY < NOON ? 'am' : 'pm'}`;
+const fmtRange = (start, dur) => `${fmtTime(start)} – ${fmtTime(start + dur)}`;
+
+function fmtDur(minutes) {
+    if (minutes < 60) return `${minutes} min`;
+    const hours = `${Math.floor(minutes / 60)} h`;
+    return minutes % 60 ? `${hours} ${minutes % 60} min` : hours;
+}
+
+function toMin(hhmm) {
+    const [hours, minutes] = hhmm.split(':').map(Number);
+    return atTime(hours, minutes);
+}
+
+const toHHMM = minutes => `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
 
 let nextId = 1;
-function makeTask(o) {
+
+function makeTask(fields) {
     return {
-        id: nextId++, title: '', cat: 'work', kind: 'flex', date: null, start: null, dur: 30,
-        due: null, dueTime: null, pri: 1, prot: false, travel: 0,
-        repeat: { type: 'never' }, series: null, done: false, ...o,
+        id: nextId++,
+        title: '',
+        category: 'work',
+        kind: 'flex',
+        date: null,
+        start: null,
+        dur: 30,
+        due: null,
+        dueTime: null,
+        priority: 1,
+        isProtected: false,
+        travel: 0,
+        repeat: { type: 'never' },
+        series: null,
+        done: false,
+        ...fields,
     };
 }
 
 function sampleTasks() {
-    const list = [];
-    const add = o => list.push(makeTask(o));
-    const fixed = (date, title, start, end, o = {}) =>
-        add({ title, date, start, dur: end - start, kind: 'fixed', done: date <= SUNDAY, ...o });
-    const lunch = (d, s) => fixed(d, 'Lunch break', s, s + 30, { cat: 'personal', prot: true });
+    const tasks = [];
+    const add = fields => tasks.push(makeTask(fields));
+    const fixed = (date, title, start, end, fields = {}) =>
+        add({ title, date, start, dur: end - start, kind: 'fixed', done: date <= SUNDAY, ...fields });
+    const lunch = (date, start) => fixed(date, 'Lunch break', start, start + 30, { category: 'personal', isProtected: true });
+    const morningAppointments = date => fixed(date, 'Patient appointments', atTime(8), NOON);
+    const afternoonAppointments = date => fixed(date, 'Patient appointments', atTime(13), atTime(16));
 
-    for (let d = '2026-11-02'; d <= '2026-12-18'; d = addDays(d, 1)) {
-        const w = weekday(d);
-        if (w === 0) { fixed(d, 'Church', 600, 690, { cat: 'personal' }); continue; }
-        if (w === 6) {
-            if (toDate(d).getDate() < 8) fixed(d, 'Family time at the park', 960, 1080, { cat: 'home' });
-            continue;
+    for (let date = '2026-11-02'; date <= '2026-12-18'; date = addDays(date, 1)) {
+        const day = DAY_LONG[weekday(date)];
+        const isFirstWeekOfMonth = toDate(date).getDate() <= 7;
+
+        if (day === 'Sunday') {
+            fixed(date, 'Church', atTime(10), atTime(11, 30), { category: 'personal' });
+        } else if (day === 'Saturday') {
+            if (isFirstWeekOfMonth) fixed(date, 'Family time at the park', atTime(16), atTime(18), { category: 'home' });
+        } else if (date === '2026-12-01') {
+            fixed(date, 'Medical conference', atTime(8), NOON);
+            lunch(date, NOON);
+            afternoonAppointments(date);
+        } else if (date !== MONDAY) {
+            morningAppointments(date);
+            lunch(date, atTime(12, 30));
+            afternoonAppointments(date);
         }
-        if (d === MONDAY) continue;
-        if (d === '2026-12-01') { fixed(d, 'Medical conference', 480, 720); lunch(d, 720); }
-        else { fixed(d, 'Patient appointments', 480, 720); lunch(d, 750); }
-        fixed(d, 'Patient appointments', 780, 960);
     }
 
-    fixed(MONDAY, 'Patient appointments', 480, 570);
-    fixed(MONDAY, 'Patient appointments', 600, 690);
-    fixed(MONDAY, 'Patient appointment', 690, 720);
-    lunch(MONDAY, 750);
-    fixed(MONDAY, 'Patient appointments', 780, 960);
+    fixed(MONDAY, 'Patient appointments', atTime(8), atTime(9, 30));
+    fixed(MONDAY, 'Patient appointments', atTime(10), atTime(11, 30));
+    fixed(MONDAY, 'Patient appointment', atTime(11, 30), NOON);
+    lunch(MONDAY, atTime(12, 30));
+    afternoonAppointments(MONDAY);
 
-    add({ title: 'Meal prep', cat: 'home', date: SUNDAY, start: 1020, dur: 45, pri: 2, done: true });
-    add({ title: 'Review lab results', date: MONDAY, start: 960, dur: 20, due: MONDAY, dueTime: 1020, pri: 3 });
-    add({ title: 'Call pharmacy', date: MONDAY, start: null, dur: 15, due: MONDAY, pri: 2 });
-    add({ title: 'Go to the gym', cat: 'personal', date: MONDAY, start: 1140, dur: 60, pri: 1, prot: true });
-    return list;
+    add({ title: 'Meal prep', category: 'home', date: SUNDAY, start: atTime(17), dur: 45, priority: 2, done: true });
+    add({ title: 'Review lab results', date: MONDAY, start: atTime(16), dur: 20, due: MONDAY, dueTime: atTime(17), priority: 3 });
+    add({ title: 'Call pharmacy', date: MONDAY, start: null, dur: 15, due: MONDAY, priority: 2 });
+    add({ title: 'Go to the gym', category: 'personal', date: MONDAY, start: atTime(19), dur: 60, priority: 1, isProtected: true });
+    return tasks;
 }
 
 const MOMENTS = [
@@ -80,20 +130,45 @@ const MOMENTS = [
     { id: 'wrap', when: 'Mon 10:00 pm', title: 'Wrap up the day', hint: 'Check off work and move the rest to tomorrow.', setting: 'remind' },
 ];
 
-let S; // the whole app state
+let state;
+
 function resetState() {
     nextId = 1;
-    S = {
-        today: SUNDAY, now: 1290, moment: 'plan', mondayReady: false,
+    state = {
+        today: SUNDAY,
+        now: atTime(21, 30),
+        moment: 'plan',
+        mondayReady: false,
         tasks: sampleTasks(),
         settings: {
-            name: 'Sarah Mitchell', workStart: 480, workEnd: 1020, travel: 15, order: 'smart', dur: 30,
-            auto: true, prot: true, remind: true, late: true, free: true,
+            name: 'Sarah Mitchell',
+            workStart: atTime(8),
+            workEnd: atTime(17),
+            travel: 15,
+            order: 'smart',
+            dur: 30,
+            auto: true,
+            protectTime: true,
+            remind: true,
+            late: true,
+            free: true,
             sources: { clinic: true, notes: false, google: false },
         },
-        screen: 'home', back: [], lock: null, sheet: null, notes: [],
-        calMode: 'daily', calDate: SUNDAY, monthSel: SUNDAY, month: '2026-11-01',
-        taskDate: SUNDAY, status: 'all', typeFilter: 'flex', catFilter: '',
-        draft: null, delay: null, lateDismissed: [],
+        screen: 'home',
+        back: [],
+        lock: null,
+        sheet: null,
+        notes: [],
+        calMode: 'daily',
+        calDate: SUNDAY,
+        monthSel: SUNDAY,
+        month: '2026-11-01',
+        taskDate: SUNDAY,
+        status: 'all',
+        typeFilter: 'flex',
+        catFilter: '',
+        draft: null,
+        delay: null,
+        lateDismissed: [],
     };
 }
