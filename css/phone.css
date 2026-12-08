@@ -9,7 +9,6 @@
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    box-shadow: 0 24px 60px rgba(15, 40, 38, .28);
 }
 
 .status-bar {
