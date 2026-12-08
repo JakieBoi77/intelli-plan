@@ -32,7 +32,7 @@ body {
 body {
     font: 15px/1.4 "Segoe UI", Roboto, -apple-system, "Helvetica Neue", Arial, sans-serif;
     color: var(--text);
-    background: #e3eae7;
+    background: #fff;
     display: flex;
     align-items: center;
     justify-content: center;
